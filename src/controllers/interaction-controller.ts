@@ -1,4 +1,4 @@
-import { Response } from 'express';
+import { Response, Request } from 'express'; // Added Request for public route
 import { AuthRequest } from '../types/auth';
 import { walletService } from '../services/wallet-service';
 import { interactionService } from '../services/interaction-service';
@@ -7,6 +7,27 @@ import {
   createReviewSchema,
   voteReviewSchema,
 } from '../utils';
+
+/**
+ * Fetch all reviews for a specific video (Public)
+ */
+export const getVideoReviews = async (req: Request, res: Response) => {
+  try {
+    const { videoId } = req.params;
+
+    if (!videoId) {
+      return res
+        .status(400)
+        .json({ success: false, message: 'Video ID is required' });
+    }
+
+    const reviews = await interactionService.getReviewsByVideoId(videoId);
+
+    return res.json(reviews);
+  } catch (e: any) {
+    return res.status(400).json({ success: false, message: e.message });
+  }
+};
 
 /**
  * Handle user voting for a specific video episode
@@ -20,14 +41,12 @@ export const voteForVideo = async (req: AuthRequest, res: Response) => {
 
     const { videoId, amount } = voteVideoSchema.parse(req.body);
 
-    // walletService now returns the updated video episode
     const updatedVideo = await walletService.processVideoVote(
       userId,
       videoId,
       amount
     );
 
-    // FIXED: Accessing economy data directly from the updated Video level
     return res.json({
       success: true,
       collectedFunds: updatedVideo.collectedFunds,
@@ -59,12 +78,23 @@ export const postReview = async (req: AuthRequest, res: Response) => {
       type
     );
 
-    return res.status(201).json({ success: true, review });
+    // Refresh balance info for UI as fee was deducted
+    const balanceInfo = await walletService.getUserBalance(userId);
+
+    return res.status(201).json({
+      success: true,
+      review,
+      newBalance: balanceInfo.balance,
+    });
   } catch (e: any) {
     return res.status(400).json({ success: false, message: e.message });
   }
 };
 
+/**
+ * Handle user voting for a specific critic review
+ * Updated: Supports 'isCancel' flag for canceling reviews
+ */
 export const voteForReview = async (req: AuthRequest, res: Response) => {
   try {
     const userId = req.user?.id;
@@ -72,23 +102,30 @@ export const voteForReview = async (req: AuthRequest, res: Response) => {
       return res.status(401).json({ success: false, message: 'Unauthorized' });
     }
 
-    const { reviewId } = voteReviewSchema.parse(req.body);
-    const updatedReview = await walletService.processReviewVote(
+    // Schema should be updated to accept optional isCancel boolean
+    const { reviewId, isCancel } = voteReviewSchema.parse(req.body);
+
+    const result = await interactionService.processReviewVote(
       userId,
-      reviewId
+      reviewId,
+      !!isCancel
     );
 
-    if (!updatedReview) {
-      return res.status(404).json({
-        success: false,
-        message: 'Review not found',
+    // Guard clause: check if the review was deleted (result is from cancellation logic)
+    if (result && 'deleted' in result) {
+      return res.json({
+        success: true,
+        message: 'Review was successfully canceled and removed',
+        isDeleted: true,
       });
     }
 
+    // Now TypeScript knows 'result' is the Review object
     return res.json({
       success: true,
-      currentVotes: updatedReview.currentVotes,
-      isExecuted: updatedReview.isExecuted,
+      currentVotes: result.currentVotes,
+      cancelVotes: result.cancelVotes,
+      isExecuted: result.isExecuted,
     });
   } catch (e: any) {
     return res.status(400).json({ success: false, message: e.message });

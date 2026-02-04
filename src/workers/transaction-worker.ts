@@ -1,5 +1,3 @@
-// workers/transaction-worker.ts
-
 import cron from 'node-cron';
 import { walletService } from '../services/wallet-service';
 import { loggerService } from '../services/logger-service';

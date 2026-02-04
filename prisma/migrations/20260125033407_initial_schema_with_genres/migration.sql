@@ -13,6 +13,9 @@ CREATE TYPE "VideoStatus" AS ENUM ('DRAFT', 'MODERATION', 'PUBLISHED');
 -- CreateEnum
 CREATE TYPE "ReviewType" AS ENUM ('POSITIVE', 'NEGATIVE');
 
+-- CreateEnum
+CREATE TYPE "Genre" AS ENUM ('CYBERPUNK', 'SLICE_OF_LIFE', 'DARK_FANTASY', 'SURREAL', 'ACTION_CORE', 'SCI_FI', 'MYSTERY', 'DRAMA', 'POST_APOCALYPTIC', 'MECHA', 'LOFI_CHILL', 'EXPERIMENTAL', 'HORROR', 'ROMANCE', 'COMEDY', 'DYSTOPIAN');
+
 -- CreateTable
 CREATE TABLE "EmailVerification" (
     "id" TEXT NOT NULL,
@@ -51,7 +54,7 @@ CREATE TABLE "Series" (
     "title" TEXT NOT NULL,
     "description" TEXT,
     "coverUrl" TEXT,
-    "tags" TEXT[] DEFAULT ARRAY[]::TEXT[],
+    "genre" "Genre" NOT NULL,
     "totalEarnings" INTEGER NOT NULL DEFAULT 0,
     "authorId" INTEGER NOT NULL,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,

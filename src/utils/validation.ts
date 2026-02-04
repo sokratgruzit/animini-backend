@@ -1,10 +1,10 @@
 import { z } from 'zod';
-import { ReviewType } from '@prisma/client';
+import { ReviewType, Genre } from '@prisma/client';
 
 import { PASSWORD_VALIDATION_REGEX, VIDEO_ECONOMY } from '../constants';
 
 export const registerSchema = z.object({
-  email: z.string().email('Invalid email format'),
+  email: z.email('Invalid email format'),
   name: z.string().min(1, 'Name is required'),
   password: z
     .string()
@@ -16,7 +16,7 @@ export const registerSchema = z.object({
 });
 
 export const loginSchema = z.object({
-  email: z.string().email('Invalid email format'),
+  email: z.email('Invalid email format'),
   password: z
     .string()
     .min(8, 'Password must be at least 8 characters long')
@@ -30,71 +30,61 @@ export const depositSchema = z.object({
   amount: z.number().int().positive('Amount must be a positive integer'),
 });
 
-/**
- * Schema for creating a new Series (2026 Economy Model)
- * Updated to support Tags for AI2UI categorization.
- */
+const GENRE_VALUES = Object.values(Genre) as [string, ...string[]];
+
 export const createSeriesSchema = z.object({
-  title: z.string().min(3).max(100),
+  title: z.string().min(3, 'Title must be at least 3 characters').max(100),
   description: z.string().max(1000).optional(),
   coverUrl: z.preprocess(
     (val) => (val === '' ? undefined : val),
-    z.string().url().optional()
+    z.url('Invalid cover image URL').optional()
   ),
-  /**
-   * Added tags for classification.
-   * Ensures input is an array of strings.
-   */
-  tags: z.array(z.string()).default([]),
+  genre: z.enum(GENRE_VALUES).superRefine((val, ctx) => {
+    if (!GENRE_VALUES.includes(val)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Please select a valid genre from the protocol',
+      });
+    }
+  }),
 });
 
-/**
- * Updated Video schema: now acts as an episode within a Series
- */
 export const createVideoSchema = z.object({
-  title: z.string().min(3).max(100),
+  title: z.string().min(3, 'Title must be at least 3 characters').max(100),
   description: z.string().max(500).optional(),
-  url: z.string().url(),
-  seriesId: z.string().uuid('Invalid series ID reference'),
+  url: z.url(),
+  seriesId: z.uuid('Series selection is required'),
 });
 
 export const voteVideoSchema = z.object({
-  videoId: z.string().uuid(),
+  videoId: z.uuid(),
   amount: z.number().int().min(1).default(1),
 });
 
 export const createReviewSchema = z.object({
-  videoId: z.string().uuid(),
+  videoId: z.uuid(),
   content: z.string().min(10).max(2000),
-  type: z.nativeEnum(ReviewType),
+  type: z.enum(ReviewType),
 });
 
 export const voteReviewSchema = z.object({
-  reviewId: z.string().uuid(),
+  reviewId: z.uuid(),
+  isCancel: z.boolean().optional().default(false), // Added to support cancellation votes
 });
 
-/**
- * FIXED: Explicitly using z.uuid() for seriesId
- */
 export const uploadRequestSchema = z.object({
   fileName: z.string().min(1),
   fileType: z.string(),
-  seriesId: z.string().uuid('Invalid series ID reference'),
+  seriesId: z.uuid('Invalid series ID reference'),
 });
 
-/**
- * Validation schema for the public feed query parameters
- */
 export const publicFeedSchema = z.object({
   cursor: z.string().optional(),
   limit: z.preprocess(
     (val) => Number(val),
     z.number().int().positive().default(10)
   ),
-  tags: z.preprocess(
-    (val) => (typeof val === 'string' ? val.split(',') : val),
-    z.array(z.string()).optional()
-  ),
+  genre: z.enum(GENRE_VALUES).optional(),
   type: z.enum(['hot', 'new', 'completed', 'most_funded']).default('new'),
 });
 

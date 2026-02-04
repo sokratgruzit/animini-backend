@@ -7,13 +7,17 @@ import {
   yookassaWebhook,
 } from '../controllers/wallet-controller';
 import { authMiddleware } from '../middleware/auth-middleware';
-// import { verifiedMiddleware } from '../middleware/verified-middleware'; // Пока не нужен, но держим в уме
+import {
+  creationLimiter,
+  feedLimiter,
+} from '../middleware/rate-limiter-middleware';
 
 const router = Router();
 
 /**
  * PUBLIC ROUTE (No Auth)
- * YooKassa needs to access this without a JWT token
+ * YooKassa needs to access this without a JWT token.
+ * No rate limit here to avoid blocking payment provider IPs.
  */
 router.post('/webhook', yookassaWebhook);
 
@@ -22,18 +26,24 @@ router.post('/webhook', yookassaWebhook);
  */
 router.use(authMiddleware);
 
-router.get('/balance', getBalance);
-router.post('/deposit', depositFunds);
-router.get('/transactions', getTransactionHistory);
-router.get('/status/:transactionId', checkDepositStatus);
+/**
+ * 1. Balance & Transactions
+ * Standard feed-like limits for data retrieval.
+ */
+router.get('/balance', feedLimiter, getBalance);
+router.get('/transactions', feedLimiter, getTransactionHistory);
 
-/*
-router.post(
-  '/withdraw', 
-  authMiddleware, 
-  verifiedMiddleware, // Вот тут он понадобится
-  withdrawFunds
-);
-*/
+/**
+ * 2. Deposits
+ * Strict limiter (creationLimiter) to prevent spamming payment sessions
+ * and creating excessive PENDING records in DB.
+ */
+router.post('/deposit', creationLimiter, depositFunds);
+
+/**
+ * 3. Status Polling
+ * Standard limit to prevent aggressive polling from the client.
+ */
+router.get('/status/:transactionId', feedLimiter, checkDepositStatus);
 
 export default router;

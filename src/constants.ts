@@ -23,10 +23,12 @@ export const VIDEO_ECONOMY = {
     AUTHOR_REDUCTION: 0.1,
     PLATFORM_GAIN: 0.05,
     CRITIC_GAIN: 0.05,
+    STAKE_PER_REPUTATION: 10,
   },
   POSITIVE_REVIEW_BOOST: {
     PLATFORM_REDUCTION: 0.05,
     CRITIC_GAIN: 0.05,
+    AUTHOR_REPUTATION_REWARD: 5,
   },
   CRITIC_REPUTATION_WEIGHT: 0.001,
   /**
@@ -37,6 +39,13 @@ export const VIDEO_ECONOMY = {
    * Initial amount of collected funds for new series and videos.
    */
   INITIAL_FUNDS: 0,
-  DEFAULT_REVIEW_THRESHOLD: 50,
+
+  /**
+   * Review mechanics
+   */
+  REVIEW_CREATION_FEE: 200,
+  REVIEW_VOTES_TO_EXECUTE: 50,
+  REVIEW_VOTES_TO_CANCEL: 30,
+
   CREATION_FEE: 500,
 };

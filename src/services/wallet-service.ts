@@ -1,10 +1,12 @@
 import { prisma } from '../client';
+import { Prisma } from '@prisma/client';
 import {
   TransactionType,
   TransactionStatus,
   VideoStatus,
   ReviewType,
 } from '@prisma/client';
+import { transactionService } from './transaction-service';
 import { calculateFiatAmount } from '../utils';
 import { eventService } from './event-service';
 import { PAYMENT_CURRENCY, VIDEO_ECONOMY } from '../constants';
@@ -49,53 +51,25 @@ export class WalletService {
   }
 
   /**
-   * Deposits funds and creates a transaction record.
-   * Notifies user instantly via SSE.
+   * Deposits funds with ATOMIC increment.
    */
   public async addFunds(userId: number, amount: number) {
-    const result = await prisma.$transaction(async (tx) => {
-      const user = await tx.user.update({
-        where: { id: userId },
-        data: {
-          balance: {
-            increment: amount,
-          },
-        },
-      });
+    await transactionService.execute(userId, amount, TransactionType.DEPOSIT);
 
-      await tx.transaction.create({
-        data: {
-          userId,
-          amount,
-          type: TransactionType.DEPOSIT,
-          status: TransactionStatus.COMPLETED,
-        },
-      });
-
-      return user;
-    });
-
-    // Reactive sync
-    await this.notifyBalanceUpdate(userId);
     eventService.emitToUser(userId, 'TRANSACTION_SUCCESS', {
       message: `Successfully deposited ${amount} coins.`,
     });
 
-    return result;
+    return await this.getUserBalance(userId);
   }
 
-  /**
-   * Paginated transaction history.
-   */
   public async getTransactions(userId: number, page: number, limit: number) {
     const skip = (page - 1) * limit;
 
     const [items, total] = await Promise.all([
       prisma.transaction.findMany({
         where: { userId },
-        orderBy: {
-          createdAt: 'desc',
-        },
+        orderBy: { createdAt: 'desc' },
         skip,
         take: limit,
       }),
@@ -104,59 +78,22 @@ export class WalletService {
       }),
     ]);
 
-    return {
-      items,
-      total,
-    };
+    return { items, total };
   }
 
   /**
-   * Deducts funds and logs the transaction.
-   * Triggers real-time balance update.
+   * Deducts funds with ATOMIC decrement and concurrency safety.
    */
   public async deductFunds(
     userId: number,
     amount: number,
     type: TransactionType
   ) {
-    const result = await prisma.$transaction(async (tx) => {
-      const user = await tx.user.findUnique({
-        where: { id: userId },
-        select: { balance: true },
-      });
+    await transactionService.execute(userId, -amount, type);
 
-      if (!user || user.balance < amount) {
-        throw new Error('Insufficient funds');
-      }
-
-      const updatedUser = await tx.user.update({
-        where: { id: userId },
-        data: {
-          balance: {
-            decrement: amount,
-          },
-        },
-      });
-
-      await tx.transaction.create({
-        data: {
-          userId,
-          amount,
-          type,
-          status: TransactionStatus.COMPLETED,
-        },
-      });
-
-      return updatedUser;
-    });
-
-    await this.notifyBalanceUpdate(userId);
-    return result;
+    return await this.getUserBalance(userId);
   }
 
-  /**
-   * Creates a pending transaction and prepares YooKassa payment data.
-   */
   public async createDepositOrder(userId: number, amount: number) {
     const fiatValue = calculateFiatAmount(amount);
 
@@ -186,10 +123,7 @@ export class WalletService {
       },
     };
 
-    return {
-      paymentData,
-      transactionId: transaction.id,
-    };
+    return { paymentData, transactionId: transaction.id };
   }
 
   public async updateExternalId(transactionId: string, externalId: string) {
@@ -199,42 +133,32 @@ export class WalletService {
     });
   }
 
-  /**
-   * Finalizes a pending deposit (e.g., after successful YooKassa webhook).
-   */
   public async completeDeposit(transactionId: string) {
-    const result = await prisma.$transaction(async (tx) => {
-      const transaction = await tx.transaction.findUnique({
-        where: { id: transactionId },
-      });
-
-      if (!transaction || transaction.status !== TransactionStatus.PENDING) {
-        return null;
-      }
-
-      await tx.transaction.update({
-        where: { id: transactionId },
-        data: { status: TransactionStatus.COMPLETED },
-      });
-
-      const updatedUser = await tx.user.update({
-        where: { id: transaction.userId },
-        data: {
-          balance: { increment: transaction.amount },
-        },
-      });
-
-      return updatedUser;
+    const transaction = await prisma.transaction.findUnique({
+      where: { id: transactionId },
     });
 
-    if (result) {
-      await this.notifyBalanceUpdate(result.id);
-      eventService.emitToUser(result.id, 'TRANSACTION_SUCCESS', {
-        message: 'Your payment was processed successfully!',
-      });
+    if (!transaction || transaction.status !== TransactionStatus.PENDING) {
+      return null;
     }
 
-    return result;
+    await transactionService.execute(
+      transaction.userId,
+      transaction.amount,
+      TransactionType.DEPOSIT,
+      { externalId: transaction.externalId || undefined }
+    );
+
+    await prisma.transaction.update({
+      where: { id: transactionId },
+      data: { status: TransactionStatus.COMPLETED },
+    });
+
+    eventService.emitToUser(transaction.userId, 'TRANSACTION_SUCCESS', {
+      message: 'Your payment was processed successfully!',
+    });
+
+    return await this.getUserBalance(transaction.userId);
   }
 
   public async getTransactionById(transactionId: string) {
@@ -243,9 +167,6 @@ export class WalletService {
     });
   }
 
-  /**
-   * Syncs transaction status with payment gateway.
-   */
   public async syncTransactionStatus(
     transactionId: string
   ): Promise<TransactionStatus> {
@@ -259,16 +180,18 @@ export class WalletService {
       return TransactionStatus.PENDING;
     }
 
-    // Clean Architecture: throw error and let infrastructure layer (worker/controller) handle logging
-    const response = await fetch(`api.yookassa.ru{transaction.externalId}`, {
-      headers: {
-        Authorization:
-          'Basic ' +
-          Buffer.from(
-            `${process.env.YCASSA_SHOP_ID}:${process.env.YCASSA_SECRET_KEY}`
-          ).toString('base64'),
-      },
-    });
+    const response = await fetch(
+      `https://api.yookassa.ru{transaction.externalId}`,
+      {
+        headers: {
+          Authorization:
+            'Basic ' +
+            Buffer.from(
+              `${process.env.YCASSA_SHOP_ID}:${process.env.YCASSA_SECRET_KEY}`
+            ).toString('base64'),
+        },
+      }
+    );
 
     const data: any = await response.json();
 
@@ -298,10 +221,7 @@ export class WalletService {
     return prisma.transaction.findMany({
       where: {
         status: TransactionStatus.PENDING,
-        createdAt: {
-          lt: tenMinutesAgo,
-          gt: oneDayAgo,
-        },
+        createdAt: { lt: tenMinutesAgo, gt: oneDayAgo },
         externalId: { not: null },
       },
       select: { id: true },
@@ -316,74 +236,72 @@ export class WalletService {
       where: {
         status: TransactionStatus.PENDING,
         externalId: null,
-        createdAt: {
-          lt: oneHourAgo,
-        },
+        createdAt: { lt: oneHourAgo },
       },
-      data: {
-        status: TransactionStatus.FAILED,
-      },
+      data: { status: TransactionStatus.FAILED },
     });
   }
 
-  /**
-   * Logic for processing a user vote for a specific episode (Video level).
-   * Notifies the whole platform about progress and updates user's balance.
-   */
   public async processVideoVote(
     userId: number,
     videoId: string,
     amount: number
   ) {
-    const updatedVideoResult = await prisma.$transaction(async (tx) => {
-      const user = await tx.user.findUnique({
-        where: { id: userId },
-        select: { balance: true },
-      });
+    // Single atomic transaction for both finance and business logic
+    const updatedVideoResult = await prisma.$transaction(
+      async (tx) => {
+        // 1. Execute financial part within the SAME transaction context
+        await transactionService.execute(
+          userId,
+          -amount,
+          TransactionType.VOTE_PAYMENT,
+          { videoId },
+          tx // Passing transaction context to ensure All-or-Nothing
+        );
 
-      if (!user || user.balance < amount) {
-        throw new Error('Insufficient funds to vote');
+        // 2. Execute business logic part
+        const video = await tx.video.findUnique({
+          where: { id: videoId },
+          include: { series: true },
+        });
+
+        if (
+          !video ||
+          video.status !== VideoStatus.PUBLISHED ||
+          video.isReleased
+        ) {
+          throw new Error('Video is not available for voting');
+        }
+
+        await tx.vote.create({
+          data: { userId, videoId, amount },
+        });
+
+        // ATOMIC INCREMENT of video funds
+        const updatedVideo = await tx.video.update({
+          where: { id: videoId },
+          data: { collectedFunds: { increment: amount } },
+        });
+
+        // ATOMIC SERIES UPDATE
+        await tx.series.update({
+          where: { id: video.seriesId },
+          data: { totalEarnings: { increment: amount } },
+        });
+
+        // Check if threshold is reached
+        if (updatedVideo.collectedFunds >= updatedVideo.votesRequired) {
+          await this.finalizeVideoPool(videoId, tx);
+        }
+
+        return updatedVideo;
+      },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
       }
+    );
 
-      const video = await tx.video.findUnique({
-        where: { id: videoId },
-        include: { series: true },
-      });
-
-      if (!video || video.isReleased) {
-        throw new Error('Video is already released or not found');
-      }
-
-      await tx.user.update({
-        where: { id: userId },
-        data: { balance: { decrement: amount } },
-      });
-
-      await tx.vote.create({
-        data: { userId, videoId, amount },
-      });
-
-      const updatedVideo = await tx.video.update({
-        where: { id: videoId },
-        data: { collectedFunds: { increment: amount } },
-      });
-
-      await tx.series.update({
-        where: { id: video.seriesId },
-        data: { totalEarnings: { increment: amount } },
-      });
-
-      if (updatedVideo.collectedFunds >= updatedVideo.votesRequired) {
-        await this.finalizeVideoPool(videoId, tx);
-      }
-
-      return updatedVideo;
-    });
-
-    // Reactive logic after transaction success
-    await this.notifyBalanceUpdate(userId);
-
-    // Broadcast progress to all connected users
+    // 3. Global notifications (outside transaction for performance)
     eventService.broadcast('VIDEO_PROGRESS_UPDATED', {
       videoId,
       collectedFunds: updatedVideoResult.collectedFunds,
@@ -393,9 +311,6 @@ export class WalletService {
     return updatedVideoResult;
   }
 
-  /**
-   * Finalizes the funding for a specific video and distributes the pool.
-   */
   private async finalizeVideoPool(videoId: string, tx: any) {
     const video = await tx.video.findUnique({
       where: { id: videoId },
@@ -411,6 +326,7 @@ export class WalletService {
 
     const totalPool = video.collectedFunds;
 
+    // RESTORED RATIO LOGIC
     let authorRatio = VIDEO_ECONOMY.BASE_SHARES.AUTHOR;
     let platformRatio = VIDEO_ECONOMY.BASE_SHARES.PLATFORM;
     let criticRatio = VIDEO_ECONOMY.BASE_SHARES.CRITICS;
@@ -433,7 +349,7 @@ export class WalletService {
 
     const authorAmount = Math.floor(totalPool * Math.max(authorRatio, 0));
 
-    // 1. Payout to Author
+    // ATOMIC PAYOUT
     await tx.user.update({
       where: { id: video.authorId },
       data: { balance: { increment: authorAmount } },
@@ -449,23 +365,17 @@ export class WalletService {
       },
     });
 
-    // 2. Release the video
     await tx.video.update({
       where: { id: videoId },
-      data: {
-        isReleased: true,
-        status: VideoStatus.PUBLISHED,
-      },
+      data: { isReleased: true, status: VideoStatus.PUBLISHED },
     });
 
-    // Notify participants in real-time
     await this.notifyBalanceUpdate(video.authorId);
     eventService.emitToUser(video.authorId, 'AUTHOR_PAYOUT_RECEIVED', {
       amount: authorAmount,
       videoTitle: video.title,
     });
 
-    // Global notification that a new video is live
     eventService.broadcast('VIDEO_PUBLISHED', {
       videoId: video.id,
       title: video.title,
@@ -474,10 +384,7 @@ export class WalletService {
 
   public async processReviewVote(userId: number, reviewId: string) {
     return await prisma.$transaction(async (tx) => {
-      const review = await tx.review.findUnique({
-        where: { id: reviewId },
-      });
-
+      const review = await tx.review.findUnique({ where: { id: reviewId } });
       if (!review || review.isExecuted) return review;
 
       const updatedReview = await tx.review.update({
@@ -491,7 +398,6 @@ export class WalletService {
           data: { isExecuted: true },
         });
       }
-
       return updatedReview;
     });
   }

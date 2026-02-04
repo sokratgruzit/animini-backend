@@ -40,6 +40,25 @@ enum ReviewType {
   NEGATIVE
 }
 
+enum Genre {
+  CYBERPUNK
+  SLICE_OF_LIFE
+  DARK_FANTASY
+  SURREAL
+  ACTION_CORE
+  SCI_FI
+  MYSTERY
+  DRAMA
+  POST_APOCALYPTIC
+  MECHA
+  LOFI_CHILL
+  EXPERIMENTAL
+  HORROR
+  ROMANCE
+  COMEDY
+  DYSTOPIAN
+}
+
 model EmailVerification {
   id        String   @id @default(uuid())
   token     String   @unique
@@ -82,9 +101,7 @@ model Series {
   title          String
   description    String?
   coverUrl       String?     
-  
-  tags           String[]    @default([])
-  
+  genre          Genre       
   totalEarnings  Int         @default(0)
 
   author         User        @relation(fields: [authorId], references: [id])
@@ -92,8 +109,8 @@ model Series {
   
   videos         Video[]     
   
-  createdAt      DateTime    @default(now())
-  updatedAt      DateTime    @updatedAt
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
 }
 
 model Video {
@@ -115,6 +132,7 @@ model Video {
   
   reviews        Review[]
   votes          Vote[]
+  transactions   Transaction[] 
 
   createdAt      DateTime    @default(now())
   updatedAt      DateTime    @updatedAt
@@ -127,7 +145,10 @@ model Review {
   
   votesRequired  Int         @default(50)    
   currentVotes   Int         @default(0)
+  cancelVotes    Int         @default(0)
+  
   isExecuted     Boolean     @default(false) 
+  impactAmount   Int         @default(0)
   
   critic         User        @relation(fields: [criticId], references: [id])
   criticId       Int
@@ -135,12 +156,16 @@ model Review {
   video          Video       @relation(fields: [videoId], references: [id])
   videoId        String
 
+  votes          Vote[]
+  transactions   Transaction[] 
+
   createdAt      DateTime    @default(now())
 }
 
 model Vote {
   id         String   @id @default(uuid())
   amount     Int      @default(1) 
+  isCancel   Boolean  @default(false)
   
   user       User     @relation(fields: [userId], references: [id])
   userId     Int
@@ -149,6 +174,7 @@ model Vote {
   videoId        String?
   
   reviewId   String?
+  review     Review?  @relation(fields: [reviewId], references: [id])
   
   createdAt  DateTime @default(now())
 }
@@ -163,6 +189,10 @@ model Transaction {
   userId     Int
   
   videoId    String?
+  video      Video?            @relation(fields: [videoId], references: [id])
+  
+  reviewId   String?
+  review     Review?           @relation(fields: [reviewId], references: [id])
   
   createdAt  DateTime          @default(now())
 }
