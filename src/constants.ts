@@ -14,38 +14,60 @@ export const EXCHANGE_RATE_RUB_PER_COIN = 10;
 export const PAYMENT_CURRENCY = 'RUB';
 
 export const VIDEO_ECONOMY = {
+  /**
+   * Final distribution shares when a video is released
+   */
   BASE_SHARES: {
     AUTHOR: 0.7,
     PLATFORM: 0.2,
     CRITICS: 0.1,
   },
-  NEGATIVE_REVIEW_PENALTY: {
-    AUTHOR_REDUCTION: 0.1,
-    PLATFORM_GAIN: 0.05,
-    CRITIC_GAIN: 0.05,
-    STAKE_PER_REPUTATION: 10,
-  },
-  POSITIVE_REVIEW_BOOST: {
-    PLATFORM_REDUCTION: 0.05,
-    CRITIC_GAIN: 0.05,
-    AUTHOR_REPUTATION_REWARD: 5,
-  },
-  CRITIC_REPUTATION_WEIGHT: 0.001,
-  /**
-   * The number of coins required to release a single video episode.
-   */
-  DEFAULT_VIDEO_THRESHOLD: 1000,
-  /**
-   * Initial amount of collected funds for new series and videos.
-   */
-  INITIAL_FUNDS: 0,
 
   /**
-   * Review mechanics
+   * Real-time War Mechanics logic
    */
+  WAR_MECHANICS: {
+    BASE_ATTACK_PERCENT: 0.05, // 5% basic theft
+    MAX_ATTACK_PERCENT: 0.2, // 20% hard cap to protect author from "naked butt"
+    STOLEN_FUNDS_CRITIC_SHARE: 0.5, // 50% of stolen goes to critic balance, rest to platform
+
+    // Impact multipliers
+    CRITIC_REP_IMPACT: 0.001, // +0.1% attack power per 1 reputation point
+    AUTHOR_REP_RESISTANCE: 0.0005, // -0.05% attack resistance per 1 reputation point
+  },
+
+  /**
+   * Global thresholds and fees
+   */
+  DEFAULT_VIDEO_THRESHOLD: 1000,
+  INITIAL_FUNDS: 0,
   REVIEW_CREATION_FEE: 200,
   REVIEW_VOTES_TO_EXECUTE: 50,
   REVIEW_VOTES_TO_CANCEL: 30,
+  CREATION_FEE: 500, // Fee for author to create a series
+};
 
-  CREATION_FEE: 500,
+export const REPUTATION_ECONOMY = {
+  CRITIC: {
+    EXECUTION_SUCCESS_GAIN: 2, // Rep gain for successful attack/boost
+    CANCELLATION_PENALTY: 5, // Rep loss if review is deleted by community
+  },
+  AUTHOR: {
+    FUNDING_MILESTONE_STEP: 100, // Every 100 coins collected
+    FUNDING_MILESTONE_GAIN: 1, // Rep gain per step reached
+    POSITIVE_REVIEW_REWARD: 3, // Rep gain from a confirmed positive review
+    NEGATIVE_REVIEW_PENALTY: 2, // Rep loss from a confirmed negative review
+  },
+  /**
+   * Growth control: Higher reputation = slower further growth
+   * Formula: gain / (1 + current_reputation * SOFT_CAP_MODIFIER)
+   */
+  SOFT_CAP_MODIFIER: 0.05,
+  /**
+   * Inactivity decay logic
+   */
+  DECAY: {
+    INTERVAL_DAYS: 3,
+    PERCENT: 0.01, // -1% of current reputation
+  },
 };

@@ -84,7 +84,11 @@ model User {
   settings           Json?               @default("{}")
   
   balance            Int                 @default(0)
-  reputation         Int                 @default(0)
+  
+  // Reputation logic
+  reputation         Float               @default(0)
+  lastActivityAt     DateTime            @default(now())
+  reputationLogs     ReputationLog[]
   
   transactions       Transaction[]
   series             Series[]            
@@ -94,6 +98,27 @@ model User {
 
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
+
+  // Indices for Performance (Critical for Worker and AI2UI feeds)
+  @@index([lastActivityAt])
+  @@index([reputation(sort: Desc)])
+}
+
+model ReputationLog {
+  id        String   @id @default(uuid())
+  amount    Float
+  reason    String
+  user      User     @relation(fields: [userId], references: [id])
+  userId    Int
+  
+  // Links for context
+  reviewId  String?
+  videoId   String?
+  
+  createdAt DateTime @default(now())
+
+  // Optimized for the Audit Log page
+  @@index([userId, createdAt(sort: Desc)])
 }
 
 model Series {
@@ -111,6 +136,9 @@ model Series {
   
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
+
+  @@index([authorId])
+  @@index([genre])
 }
 
 model Video {
@@ -136,6 +164,9 @@ model Video {
 
   createdAt      DateTime    @default(now())
   updatedAt      DateTime    @updatedAt
+
+  @@index([seriesId])
+  @@index([status])
 }
 
 model Review {
@@ -160,6 +191,9 @@ model Review {
   transactions   Transaction[] 
 
   createdAt      DateTime    @default(now())
+
+  @@index([videoId])
+  @@index([criticId])
 }
 
 model Vote {
@@ -177,6 +211,10 @@ model Vote {
   review     Review?  @relation(fields: [reviewId], references: [id])
   
   createdAt  DateTime @default(now())
+
+  @@index([userId])
+  @@index([videoId])
+  @@index([reviewId])
 }
 
 model Transaction {
@@ -195,4 +233,6 @@ model Transaction {
   review     Review?           @relation(fields: [reviewId], references: [id])
   
   createdAt  DateTime          @default(now())
+
+  @@index([userId, createdAt(sort: Desc)])
 }

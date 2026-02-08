@@ -22,7 +22,8 @@ export class AuthService {
   public async validateUserSession(
     userId: number
   ): Promise<Omit<UserType, 'password' | 'refreshToken'> | null> {
-    return await prisma.user.findUnique({
+    // 1. Fetch user with lastActivityAt for comparison
+    const user = await prisma.user.findUnique({
       where: { id: userId },
       select: {
         id: true,
@@ -36,10 +37,39 @@ export class AuthService {
         settings: true,
         balance: true,
         reputation: true,
+        lastActivityAt: true, // Required for the check
         createdAt: true,
         updatedAt: true,
       },
     });
+
+    if (!user) return null;
+
+    // 2. Throttling Logic: 6 hours (in milliseconds)
+    const SIX_HOURS = 6 * 60 * 60 * 1000;
+    const now = new Date().getTime();
+    const lastActivity = user.lastActivityAt
+      ? new Date(user.lastActivityAt).getTime()
+      : 0;
+
+    if (now - lastActivity > SIX_HOURS) {
+      /**
+       * 3. Fire-and-forget update:
+       * We don't 'await' this to keep the middleware response fast.
+       * AI2UI will see the updated timestamp on the next sync cycle.
+       */
+      prisma.user
+        .update({
+          where: { id: userId },
+          data: { lastActivityAt: new Date() },
+        })
+        .catch((err) => {
+          // Logging error via infrastructure-agnostic way (e.g. console or loggerService)
+          console.error('Failed to update lastActivityAt:', err.message);
+        });
+    }
+
+    return user as any;
   }
 
   public async register(data: RegisterInput): Promise<AuthResult> {

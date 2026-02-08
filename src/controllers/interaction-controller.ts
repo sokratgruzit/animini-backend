@@ -1,4 +1,4 @@
-import { Response, Request } from 'express'; // Added Request for public route
+import { Response, Request } from 'express';
 import { AuthRequest } from '../types/auth';
 import { walletService } from '../services/wallet-service';
 import { interactionService } from '../services/interaction-service';

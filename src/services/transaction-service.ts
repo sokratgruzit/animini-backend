@@ -19,7 +19,7 @@ export class TransactionService {
       reviewId?: string;
       externalId?: string;
     } = {},
-    tx?: Prisma.TransactionClient // Added optional transaction client
+    tx?: Prisma.TransactionClient
   ): Promise<void> {
     // 1. If an external transaction is provided, bypass the queue and run within it
     if (tx) {
@@ -64,7 +64,7 @@ export class TransactionService {
     amount: number,
     type: TransactionType,
     ctx: any,
-    txClient?: Prisma.TransactionClient // Support for external client
+    txClient?: Prisma.TransactionClient
   ) {
     const atomicWork = async (currentTx: Prisma.TransactionClient) => {
       // Validation: Ensure sufficient funds for deductions
@@ -79,11 +79,15 @@ export class TransactionService {
         }
       }
 
-      // Mutation A: Update User Balance
+      /**
+       * Mutation A: Update User Balance & Reset Activity Timer
+       * lastActivityAt: Resetting this prevents reputation decay.
+       */
       await currentTx.user.update({
         where: { id: userId },
         data: {
           balance: { increment: amount },
+          lastActivityAt: new Date(),
         },
       });
 
@@ -101,7 +105,6 @@ export class TransactionService {
       });
     };
 
-    // If txClient is provided, use it directly. Otherwise, open a new transaction.
     if (txClient) {
       return await atomicWork(txClient);
     }

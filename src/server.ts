@@ -7,9 +7,11 @@ import authRouter from './routes/auth';
 import walletRouter from './routes/wallet';
 import videoRouter from './routes/video';
 import interactionRouter from './routes/interaction';
+import reputationRouter from './routes/reputation';
 import eventRouter from './routes/events';
 
 import { initTransactionWorker } from './workers/transaction-worker';
+import { initReputationWorker } from './workers/reputation-worker';
 
 dotenv.config();
 
@@ -28,13 +30,15 @@ app.use('/api/auth', authRouter);
 app.use('/api/wallet', walletRouter);
 app.use('/api/videos', videoRouter);
 app.use('/api/interactions', interactionRouter);
+app.use('/api/reputation', reputationRouter);
 app.use('/api/events', eventRouter);
 
 const PORT = process.env.PORT || 3000;
 
 app.listen(PORT, () => {
   initTransactionWorker();
+  initReputationWorker();
 
   console.log(`Server started on http://localhost:${PORT}`);
-  console.log('Transaction background worker initialized');
+  console.log('Background workers: Transaction and Reputation initialized');
 });

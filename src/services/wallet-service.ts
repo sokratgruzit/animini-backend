@@ -1,19 +1,24 @@
 import { prisma } from '../client';
-import { Prisma } from '@prisma/client';
 import {
+  Prisma,
   TransactionType,
   TransactionStatus,
   VideoStatus,
-  ReviewType,
 } from '@prisma/client';
 import { transactionService } from './transaction-service';
+import { reputationService } from './reputation-service';
 import { calculateFiatAmount } from '../utils';
 import { eventService } from './event-service';
-import { PAYMENT_CURRENCY, VIDEO_ECONOMY } from '../constants';
+import {
+  PAYMENT_CURRENCY,
+  VIDEO_ECONOMY,
+  REPUTATION_ECONOMY,
+} from '../constants';
 
 export class WalletService {
   /**
-   * SSE Helper: Push current balance and reputation to the user's active sessions.
+   * SSE Helper: Push current balance and reputation.
+   * Now ensures reputation is sent as a Float.
    */
   public async notifyBalanceUpdate(userId: number) {
     const user = await prisma.user.findUnique({
@@ -29,43 +34,25 @@ export class WalletService {
     }
   }
 
-  /**
-   * Returns both balance and reputation.
-   */
-  public async getUserBalance(
-    userId: number
-  ): Promise<{ balance: number; reputation: number }> {
+  public async getUserBalance(userId: number) {
     const user = await prisma.user.findUnique({
       where: { id: userId },
       select: { balance: true, reputation: true },
     });
-
-    if (!user) {
-      throw new Error('User not found');
-    }
-
-    return {
-      balance: user.balance,
-      reputation: user.reputation,
-    };
+    if (!user) throw new Error('User not found');
+    return { balance: user.balance, reputation: user.reputation };
   }
 
-  /**
-   * Deposits funds with ATOMIC increment.
-   */
   public async addFunds(userId: number, amount: number) {
     await transactionService.execute(userId, amount, TransactionType.DEPOSIT);
-
     eventService.emitToUser(userId, 'TRANSACTION_SUCCESS', {
       message: `Successfully deposited ${amount} coins.`,
     });
-
     return await this.getUserBalance(userId);
   }
 
   public async getTransactions(userId: number, page: number, limit: number) {
     const skip = (page - 1) * limit;
-
     const [items, total] = await Promise.all([
       prisma.transaction.findMany({
         where: { userId },
@@ -73,30 +60,22 @@ export class WalletService {
         skip,
         take: limit,
       }),
-      prisma.transaction.count({
-        where: { userId },
-      }),
+      prisma.transaction.count({ where: { userId } }),
     ]);
-
     return { items, total };
   }
 
-  /**
-   * Deducts funds with ATOMIC decrement and concurrency safety.
-   */
   public async deductFunds(
     userId: number,
     amount: number,
     type: TransactionType
   ) {
     await transactionService.execute(userId, -amount, type);
-
     return await this.getUserBalance(userId);
   }
 
   public async createDepositOrder(userId: number, amount: number) {
     const fiatValue = calculateFiatAmount(amount);
-
     const transaction = await prisma.transaction.create({
       data: {
         userId,
@@ -105,24 +84,16 @@ export class WalletService {
         status: TransactionStatus.PENDING,
       },
     });
-
     const paymentData = {
-      amount: {
-        value: fiatValue.toFixed(2),
-        currency: PAYMENT_CURRENCY,
-      },
+      amount: { value: fiatValue.toFixed(2), currency: PAYMENT_CURRENCY },
       confirmation: {
         type: 'redirect',
         return_url: `${process.env.BASE_URL}/wallet`,
       },
       capture: true,
       description: `Refill balance: ${amount} coins`,
-      metadata: {
-        transactionId: transaction.id,
-        userId: userId.toString(),
-      },
+      metadata: { transactionId: transaction.id, userId: userId.toString() },
     };
-
     return { paymentData, transactionId: transaction.id };
   }
 
@@ -138,20 +109,24 @@ export class WalletService {
       where: { id: transactionId },
     });
 
-    if (!transaction || transaction.status !== TransactionStatus.PENDING) {
+    if (!transaction || transaction.status !== TransactionStatus.PENDING)
       return null;
-    }
 
-    await transactionService.execute(
-      transaction.userId,
-      transaction.amount,
-      TransactionType.DEPOSIT,
-      { externalId: transaction.externalId || undefined }
-    );
+    await prisma.$transaction(async (tx) => {
+      // 1. Update balance and reset activity timer
+      await tx.user.update({
+        where: { id: transaction.userId },
+        data: {
+          balance: { increment: transaction.amount },
+          lastActivityAt: new Date(),
+        },
+      });
 
-    await prisma.transaction.update({
-      where: { id: transactionId },
-      data: { status: TransactionStatus.COMPLETED },
+      // 2. Finalize the existing transaction record
+      await tx.transaction.update({
+        where: { id: transactionId },
+        data: { status: TransactionStatus.COMPLETED },
+      });
     });
 
     eventService.emitToUser(transaction.userId, 'TRANSACTION_SUCCESS', {
@@ -171,14 +146,10 @@ export class WalletService {
     transactionId: string
   ): Promise<TransactionStatus> {
     const transaction = await this.getTransactionById(transactionId);
-
     if (!transaction || transaction.status !== TransactionStatus.PENDING) {
       return transaction?.status || TransactionStatus.FAILED;
     }
-
-    if (!transaction.externalId) {
-      return TransactionStatus.PENDING;
-    }
+    if (!transaction.externalId) return TransactionStatus.PENDING;
 
     const response = await fetch(
       `https://api.yookassa.ru{transaction.externalId}`,
@@ -194,30 +165,26 @@ export class WalletService {
     );
 
     const data: any = await response.json();
-
     if (data.status === 'succeeded') {
       await this.completeDeposit(transactionId);
       return TransactionStatus.COMPLETED;
     }
-
     if (data.status === 'canceled') {
       await prisma.transaction.update({
         where: { id: transactionId },
         data: { status: TransactionStatus.FAILED },
       });
       eventService.emitToUser(transaction.userId, 'TRANSACTION_FAILED', {
-        message: 'Payment was canceled by provider.',
+        message: 'Payment was canceled.',
       });
       return TransactionStatus.FAILED;
     }
-
     return TransactionStatus.PENDING;
   }
 
   public async getStalePendingTransactions(limit: number = 50) {
     const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000);
     const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
-
     return prisma.transaction.findMany({
       where: {
         status: TransactionStatus.PENDING,
@@ -231,7 +198,6 @@ export class WalletService {
 
   public async cancelAbandonedTransactions() {
     const oneHourAgo = new Date(Date.now() - 30 * 60 * 1000);
-
     return await prisma.transaction.updateMany({
       where: {
         status: TransactionStatus.PENDING,
@@ -247,19 +213,16 @@ export class WalletService {
     videoId: string,
     amount: number
   ) {
-    // Single atomic transaction for both finance and business logic
     const updatedVideoResult = await prisma.$transaction(
       async (tx) => {
-        // 1. Execute financial part within the SAME transaction context
         await transactionService.execute(
           userId,
           -amount,
           TransactionType.VOTE_PAYMENT,
           { videoId },
-          tx // Passing transaction context to ensure All-or-Nothing
+          tx
         );
 
-        // 2. Execute business logic part
         const video = await tx.video.findUnique({
           where: { id: videoId },
           include: { series: true },
@@ -273,35 +236,48 @@ export class WalletService {
           throw new Error('Video is not available for voting');
         }
 
-        await tx.vote.create({
-          data: { userId, videoId, amount },
-        });
+        await tx.vote.create({ data: { userId, videoId, amount } });
 
-        // ATOMIC INCREMENT of video funds
         const updatedVideo = await tx.video.update({
           where: { id: videoId },
           data: { collectedFunds: { increment: amount } },
         });
 
-        // ATOMIC SERIES UPDATE
         await tx.series.update({
           where: { id: video.seriesId },
           data: { totalEarnings: { increment: amount } },
         });
 
-        // Check if threshold is reached
+        // --- REPUTATION MILESTONE LOGIC ---
+        const oldMilestones = Math.floor(
+          video.collectedFunds /
+            REPUTATION_ECONOMY.AUTHOR.FUNDING_MILESTONE_STEP
+        );
+        const newMilestones = Math.floor(
+          updatedVideo.collectedFunds /
+            REPUTATION_ECONOMY.AUTHOR.FUNDING_MILESTONE_STEP
+        );
+
+        if (newMilestones > oldMilestones) {
+          // FIXED: Passing 'tx' context to avoid deadlocks
+          await reputationService.addReputation(
+            video.authorId,
+            REPUTATION_ECONOMY.AUTHOR.FUNDING_MILESTONE_GAIN,
+            `Funding Milestone reached: ${newMilestones * 100} coins`,
+            { videoId: video.id },
+            tx
+          );
+        }
+
         if (updatedVideo.collectedFunds >= updatedVideo.votesRequired) {
           await this.finalizeVideoPool(videoId, tx);
         }
 
         return updatedVideo;
       },
-      {
-        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-      }
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
     );
 
-    // 3. Global notifications (outside transaction for performance)
     eventService.broadcast('VIDEO_PROGRESS_UPDATED', {
       videoId,
       collectedFunds: updatedVideoResult.collectedFunds,
@@ -315,41 +291,17 @@ export class WalletService {
     const video = await tx.video.findUnique({
       where: { id: videoId },
       include: {
-        reviews: {
-          where: { isExecuted: true },
-          include: { critic: true },
-        },
+        author: true,
       },
     });
 
     if (!video) return;
 
-    const totalPool = video.collectedFunds;
+    const remainingPool = video.collectedFunds;
+    const authorAmount = Math.floor(
+      remainingPool * VIDEO_ECONOMY.BASE_SHARES.AUTHOR
+    );
 
-    // RESTORED RATIO LOGIC
-    let authorRatio = VIDEO_ECONOMY.BASE_SHARES.AUTHOR;
-    let platformRatio = VIDEO_ECONOMY.BASE_SHARES.PLATFORM;
-    let criticRatio = VIDEO_ECONOMY.BASE_SHARES.CRITICS;
-
-    for (const review of video.reviews) {
-      const reputationBonus =
-        review.critic.reputation * VIDEO_ECONOMY.CRITIC_REPUTATION_WEIGHT;
-
-      if (review.type === ReviewType.NEGATIVE) {
-        authorRatio -= VIDEO_ECONOMY.NEGATIVE_REVIEW_PENALTY.AUTHOR_REDUCTION;
-        platformRatio +=
-          VIDEO_ECONOMY.NEGATIVE_REVIEW_PENALTY.PLATFORM_GAIN + reputationBonus;
-        criticRatio += VIDEO_ECONOMY.NEGATIVE_REVIEW_PENALTY.CRITIC_GAIN;
-      } else {
-        platformRatio -= VIDEO_ECONOMY.POSITIVE_REVIEW_BOOST.PLATFORM_REDUCTION;
-        criticRatio +=
-          VIDEO_ECONOMY.POSITIVE_REVIEW_BOOST.CRITIC_GAIN + reputationBonus;
-      }
-    }
-
-    const authorAmount = Math.floor(totalPool * Math.max(authorRatio, 0));
-
-    // ATOMIC PAYOUT
     await tx.user.update({
       where: { id: video.authorId },
       data: { balance: { increment: authorAmount } },
@@ -371,6 +323,7 @@ export class WalletService {
     });
 
     await this.notifyBalanceUpdate(video.authorId);
+
     eventService.emitToUser(video.authorId, 'AUTHOR_PAYOUT_RECEIVED', {
       amount: authorAmount,
       videoTitle: video.title,
@@ -379,26 +332,6 @@ export class WalletService {
     eventService.broadcast('VIDEO_PUBLISHED', {
       videoId: video.id,
       title: video.title,
-    });
-  }
-
-  public async processReviewVote(userId: number, reviewId: string) {
-    return await prisma.$transaction(async (tx) => {
-      const review = await tx.review.findUnique({ where: { id: reviewId } });
-      if (!review || review.isExecuted) return review;
-
-      const updatedReview = await tx.review.update({
-        where: { id: reviewId },
-        data: { currentVotes: { increment: 1 } },
-      });
-
-      if (updatedReview.currentVotes >= updatedReview.votesRequired) {
-        return await tx.review.update({
-          where: { id: reviewId },
-          data: { isExecuted: true },
-        });
-      }
-      return updatedReview;
     });
   }
 }

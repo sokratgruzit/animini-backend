@@ -1,42 +1,35 @@
 import { prisma } from '../client';
-import {
-  VideoStatus,
-  TransactionType,
-  Prisma,
-  Genre, // Added Genre Enum
-} from '@prisma/client';
+import { VideoStatus, TransactionType, Prisma, Genre } from '@prisma/client';
 import { VIDEO_ECONOMY } from '../constants';
 import { eventService } from './event-service';
 import { transactionService } from './transaction-service';
+import { walletService } from './wallet-service';
 import { CreateSeriesInput, CreateVideoInput } from '../utils/validation';
 
 export class VideoService {
   /**
    * PUBLIC FEED (DISCOVER)
-   * Optimized for high loads. Now filters by single Genre instead of Tags.
+   * Optimized for high loads. Filters by single Genre.
    */
   public async getPublicFeed(query: {
     cursor?: string;
     limit?: number;
-    genre?: Genre; // Replaced tags with genre
+    genre?: Genre;
     type?: 'hot' | 'new' | 'completed' | 'most_funded';
   }) {
     const limit = query.limit || 10;
     const { cursor, genre, type } = query;
 
-    // 1. Build dynamic filters
     const where: Prisma.SeriesWhereInput = {
       videos: {
         some: { status: VideoStatus.PUBLISHED },
       },
     };
 
-    // Filter by Genre if provided
     if (genre) {
       where.genre = genre;
     }
 
-    // 2. Performance Tuning for Completed filter
     if (type === 'completed') {
       where.videos = {
         every: { isReleased: true },
@@ -49,7 +42,6 @@ export class VideoService {
       orderBy = { totalEarnings: 'desc' };
     }
 
-    // 3. Optimized DB Fetch
     const series = await prisma.series.findMany({
       take: limit,
       skip: cursor ? 1 : 0,
@@ -73,7 +65,6 @@ export class VideoService {
       },
     });
 
-    // 4. Transformation Snapshot
     const items = series.map((s) => {
       const activeEpisode =
         s.videos.find(
@@ -89,7 +80,7 @@ export class VideoService {
         title: s.title,
         description: s.description,
         coverUrl: s.coverUrl,
-        genre: s.genre, // Replaced tags with genre
+        genre: s.genre,
         totalEarnings: s.totalEarnings,
         author: {
           name: s.author.name || 'Anonymous',
@@ -123,6 +114,9 @@ export class VideoService {
     return { items, nextCursor };
   }
 
+  /**
+   * AUTHOR action: Creates a new series.
+   */
   public async createSeries(authorId: number, data: CreateSeriesInput) {
     const series = await prisma.series.create({
       data: {
@@ -133,6 +127,12 @@ export class VideoService {
         totalEarnings: 0,
         authorId,
       },
+    });
+
+    // Reset decay timer on activity
+    await prisma.user.update({
+      where: { id: authorId },
+      data: { lastActivityAt: new Date() },
     });
 
     eventService.emitToUser(authorId, 'SERIES_CREATED', {
@@ -162,6 +162,12 @@ export class VideoService {
       },
     });
 
+    // Mark activity for the author upon successful approval
+    await prisma.user.update({
+      where: { id: video.authorId },
+      data: { lastActivityAt: new Date() },
+    });
+
     eventService.emitToUser(video.authorId, 'VIDEO_APPROVED', {
       videoId: video.id,
       message: `Your video "${video.title}" is live! Slot for next episode is UNLOCKED.`,
@@ -182,18 +188,17 @@ export class VideoService {
   public async createVideo(authorId: number, data: CreateVideoInput) {
     const fee = VIDEO_ECONOMY.CREATION_FEE || 500;
 
-    // 1. Deduct funds via sequential queue first
+    // 1. Deduct funds via sequential queue
     await transactionService.execute(
       authorId,
       -fee,
       TransactionType.PLATFORM_FEE,
-      { seriesId: data.seriesId } as any // Audit trail
+      { seriesId: data.seriesId } as any
     );
 
     // 2. Create video record with business logic checks
     const video = await prisma.$transaction(
       async (tx) => {
-        // Double check: prevent simultaneous creation in the same series
         const activeVideo = await tx.video.findFirst({
           where: {
             seriesId: data.seriesId,
@@ -207,7 +212,12 @@ export class VideoService {
           );
         }
 
-        // Create the video episode
+        // Reset activity timer
+        await tx.user.update({
+          where: { id: authorId },
+          data: { lastActivityAt: new Date() },
+        });
+
         return await tx.video.create({
           data: {
             title: data.title,
@@ -222,13 +232,12 @@ export class VideoService {
           },
         });
       },
-      {
-        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-      }
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
     );
 
-    // 3. Cleanup and notifications
-    // Balance notification is already handled inside transactionService.execute
+    // Ensure UI sees the new balance after creation fee
+    await walletService.notifyBalanceUpdate(authorId);
+
     return video;
   }
 
@@ -240,7 +249,9 @@ export class VideoService {
           orderBy: { createdAt: 'asc' },
           include: { _count: { select: { votes: true, reviews: true } } },
         },
-        author: { select: { id: true, name: true, avatarUrl: true } },
+        author: {
+          select: { id: true, name: true, avatarUrl: true, reputation: true },
+        },
       },
     });
     if (!series) throw new Error('Series not found');
