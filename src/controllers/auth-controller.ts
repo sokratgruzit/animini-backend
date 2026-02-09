@@ -2,8 +2,14 @@ import { Request, Response } from 'express';
 import { z } from 'zod';
 import { AuthRequest } from '../types/auth';
 import { loggerService } from '../services/logger-service';
+import { storageService } from '../services/storage-service';
 import { authService } from '../services/auth-service';
-import { registerSchema, loginSchema } from '../utils/validation';
+import {
+  registerSchema,
+  loginSchema,
+  avatarRequestSchema,
+  type AvatarRequestInput,
+} from '../utils/validation';
 import { REFRESH_COOKIE_NAME } from '../constants';
 
 const setRefreshCookie = (res: Response, token: string) => {
@@ -14,6 +20,38 @@ const setRefreshCookie = (res: Response, token: string) => {
     path: '/',
     maxAge: 7 * 24 * 60 * 60 * 1000, // 7 дней
   });
+};
+
+export const getAvatarUrl = async (req: AuthRequest, res: Response) => {
+  try {
+    const userId = req.user?.id;
+
+    if (!userId) {
+      return res.status(403).json({
+        success: false,
+        message: 'Only authors can request upload URLs',
+      });
+    }
+
+    const payload = avatarRequestSchema.parse(req.body) as AvatarRequestInput;
+    const { fileName } = payload;
+
+    const { uploadUrl, fileKey } = await storageService.createAvatarUrl(
+      userId,
+      fileName
+    );
+
+    return res.json({
+      success: true,
+      uploadUrl,
+      fileKey,
+    });
+  } catch (e: any) {
+    if (e instanceof z.ZodError) {
+      return res.status(400).json({ success: false, errors: e.issues });
+    }
+    return res.status(500).json({ success: false, message: e.message });
+  }
 };
 
 export const registerUser = async (req: Request, res: Response) => {
@@ -189,5 +227,51 @@ export const resendEmail = async (req: AuthRequest, res: Response) => {
   } catch (e: any) {
     loggerService.error({ e, route: 'resendEmail' }, 'Resend email error');
     return res.status(500).json({ success: false, message: 'Server error' });
+  }
+};
+
+/**
+ * NEW: Fetch public profile of any user
+ * No direct Prisma usage here.
+ */
+export const getPublicProfile = async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+
+    const profile = await authService.getPublicProfile(Number(id));
+
+    return res.json({
+      success: true,
+      data: profile,
+    });
+  } catch (e: any) {
+    return res.status(404).json({ success: false, message: e.message });
+  }
+};
+
+/**
+ * NEW: Add a new role to current user
+ * Delegating all logic (checks, payments, DB) to authService.
+ */
+export const addUserRole = async (req: AuthRequest, res: Response) => {
+  try {
+    const { role } = req.body;
+    const userId = req.user?.id;
+
+    if (!userId)
+      return res.status(401).json({ success: false, message: 'Unauthorized' });
+
+    const updatedUser = await authService.addRole(userId, role);
+
+    return res.json({
+      success: true,
+      user: updatedUser,
+    });
+  } catch (e: any) {
+    loggerService.error(
+      { e, userId: req.user?.id },
+      'Role upgrade controller error'
+    );
+    return res.status(400).json({ success: false, message: e.message });
   }
 };

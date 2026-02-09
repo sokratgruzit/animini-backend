@@ -78,6 +78,11 @@ export const uploadRequestSchema = z.object({
   seriesId: z.uuid('Invalid series ID reference'),
 });
 
+export const avatarRequestSchema = z.object({
+  fileName: z.string().min(1),
+  fileType: z.string(),
+});
+
 export const publicFeedSchema = z.object({
   cursor: z.string().optional(),
   limit: z.preprocess(
@@ -86,6 +91,10 @@ export const publicFeedSchema = z.object({
   ),
   genre: z.enum(GENRE_VALUES).optional(),
   type: z.enum(['hot', 'new', 'completed', 'most_funded']).default('new'),
+});
+
+export const adminActionSchema = z.object({
+  reason: z.string().min(5),
 });
 
 export type RegisterInput = z.infer<typeof registerSchema>;
@@ -97,4 +106,6 @@ export type VoteVideoInput = z.infer<typeof voteVideoSchema>;
 export type CreateReviewInput = z.infer<typeof createReviewSchema>;
 export type VoteReviewInput = z.infer<typeof voteReviewSchema>;
 export type UploadRequestInput = z.infer<typeof uploadRequestSchema>;
+export type AvatarRequestInput = z.infer<typeof avatarRequestSchema>;
 export type PublicFeed = z.infer<typeof publicFeedSchema>;
+export type AdminAction = z.infer<typeof adminActionSchema>;

@@ -22,8 +22,6 @@ export class StorageService {
     // Constructing the path with slashes creates virtual folders in Supabase Storage
     const filePath = `authors/${userId}/series/${seriesId}/${timestamp}.${fileExtension}`;
 
-    // Fix: The second argument is for options like 'upsert'.
-    // The expiry time is now managed differently or uses default (usually 15-60 mins).
     const { data, error } = await supabase.storage
       .from(bucketName)
       .createSignedUploadUrl(filePath);
@@ -36,6 +34,43 @@ export class StorageService {
       uploadUrl: data.signedUrl,
       fileKey: filePath,
     };
+  }
+
+  public async createAvatarUrl(userId: number, fileName: string) {
+    const fileExtension = fileName.split('.').pop();
+    const timestamp = Date.now();
+
+    // Constructing the path with slashes creates virtual folders in Supabase Storage
+    const filePath = `avatars/${userId}/${timestamp}.${fileExtension}`;
+
+    const { data, error } = await supabase.storage
+      .from(bucketName)
+      .createSignedUploadUrl(filePath);
+
+    if (error) {
+      throw new Error(`Failed to create upload URL: ${error.message}`);
+    }
+
+    return {
+      uploadUrl: data.signedUrl,
+      fileKey: filePath,
+    };
+  }
+
+  /**
+   * ADMIN ACTION: Physical file deletion from Supabase Storage.
+   * Required for the 'Nuclear Delete' protocol in AdminService.
+   */
+  public async deleteFile(fileKey: string) {
+    const { data, error } = await supabase.storage
+      .from(bucketName)
+      .remove([fileKey]);
+
+    if (error) {
+      throw new Error(`Failed to delete file from storage: ${error.message}`);
+    }
+
+    return data;
   }
 }
 

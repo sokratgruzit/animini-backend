@@ -6,12 +6,10 @@ import {
   getUploadUrl,
   getSeriesDetails,
   getPublicFeed,
-  approveVideo,
 } from '../controllers/video-controller';
 import { authMiddleware } from '../middleware/auth-middleware';
 import { verifiedMiddleware } from '../middleware/verified-middleware';
 import { roleMiddleware } from '../middleware/role-middleware';
-import { adminMiddleware } from '../middleware/admin-middleware';
 import {
   feedLimiter,
   creationLimiter,
@@ -80,11 +78,5 @@ router.get(
  * 6. Series Details: Fetch a single series by ID
  */
 router.get('/series/:id', authMiddleware, getSeriesDetails);
-
-/**
- * 7. Moderation: Approve video
- * Restricted: Only system admins. Standard protection is enough.
- */
-router.post('/:id/approve', authMiddleware, adminMiddleware, approveVideo);
 
 export default router;

@@ -57,6 +57,10 @@ export const REPUTATION_ECONOMY = {
     FUNDING_MILESTONE_GAIN: 1, // Rep gain per step reached
     POSITIVE_REVIEW_REWARD: 3, // Rep gain from a confirmed positive review
     NEGATIVE_REVIEW_PENALTY: 2, // Rep loss from a confirmed negative review
+
+    // --- ADMIN PROTOCOL ALIGNMENT ---
+    TERMINATION_PENALTY: 100, // Matches AdminService expectation
+    MODERATION_PASSED_GAIN: 10, // Matches AdminService expectation
   },
   /**
    * Growth control: Higher reputation = slower further growth

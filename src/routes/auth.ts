@@ -8,8 +8,12 @@ import {
   resendEmail,
   updateProfile,
   changePassword,
+  getPublicProfile,
+  addUserRole,
+  getAvatarUrl,
 } from '../controllers/auth-controller';
 import { authMiddleware } from '../middleware/auth-middleware';
+import { verifiedMiddleware } from '../middleware/verified-middleware';
 import {
   creationLimiter,
   feedLimiter,
@@ -19,23 +23,22 @@ const router = Router();
 
 /**
  * 1. Auth & Registration
- * Limit: creationLimiter (5 per 15min)
- * Critical protection against brute-force and account creation spam.
  */
 router.post('/register', creationLimiter, registerUser);
 router.post('/login', creationLimiter, loginUser);
 
 /**
- * 2. Token Management
- * Limit: feedLimiter (30 per 1min)
- * Standard refresh requests should be allowed more frequently than logins.
+ * 2. Token & Discovery
  */
 router.post('/refresh', feedLimiter, refreshToken);
 
 /**
+ * Public Profiles: Accessible to everyone for social discovery
+ */
+router.get('/profile/:id', feedLimiter, getPublicProfile);
+
+/**
  * 3. Email Verification
- * Limit: creationLimiter
- * Protects against spamming verification logic.
  */
 router.post('/verify-email', creationLimiter, verifyEmail);
 
@@ -48,17 +51,25 @@ router.post('/logout', logoutUser);
 
 /**
  * 4. Sensitive Operations
- * Resending emails and changing passwords must be strictly limited
- * to prevent SMTP server flooding and account takeover attempts.
  */
 router.post('/resend-email', creationLimiter, resendEmail);
 router.post('/change-password', creationLimiter, changePassword);
+router.post(
+  '/avatar-url',
+  authMiddleware,
+  verifiedMiddleware,
+  creationLimiter,
+  getAvatarUrl
+);
 
 /**
- * 5. Profile Updates
- * Limit: feedLimiter
- * Standard profile changes.
+ * 5. Profile & Roles
  */
 router.patch('/profile', feedLimiter, updateProfile);
+
+/**
+ * Role Accumulation: Become Author or Critic
+ */
+router.post('/role', creationLimiter, addUserRole);
 
 export default router;

@@ -145,43 +145,6 @@ export class VideoService {
   }
 
   /**
-   * ADMIN action: Finalizes moderation.
-   */
-  public async approveVideo(videoId: string) {
-    const video = await prisma.video.findUnique({
-      where: { id: videoId },
-      select: { id: true, authorId: true, title: true },
-    });
-
-    if (!video) throw new Error('Video not found');
-
-    const updatedVideo = await prisma.video.update({
-      where: { id: videoId },
-      data: {
-        status: VideoStatus.PUBLISHED,
-      },
-    });
-
-    // Mark activity for the author upon successful approval
-    await prisma.user.update({
-      where: { id: video.authorId },
-      data: { lastActivityAt: new Date() },
-    });
-
-    eventService.emitToUser(video.authorId, 'VIDEO_APPROVED', {
-      videoId: video.id,
-      message: `Your video "${video.title}" is live! Slot for next episode is UNLOCKED.`,
-    });
-
-    eventService.broadcast('NEW_VIDEO_AVAILABLE', {
-      videoId: video.id,
-      title: video.title,
-    });
-
-    return updatedVideo;
-  }
-
-  /**
    * AUTHOR action: Creates episode.
    * PROTECTED against concurrent requests (Race Conditions).
    */

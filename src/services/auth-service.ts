@@ -1,8 +1,10 @@
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { prisma } from '../client';
+import { Role } from '@prisma/client';
 import { emailService } from './email-service';
 import { eventService } from './event-service';
+import { storageService } from './storage-service';
 import {
   generateAccessToken,
   generateRefreshToken,
@@ -15,14 +17,9 @@ import { AuthResult, UserType } from '../types/auth';
 const REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'secret_refresh';
 
 export class AuthService {
-  /**
-   * Infrastructure Gateway: Validates if user exists and returns full profile.
-   * This removes direct Prisma dependency from middleware.
-   */
   public async validateUserSession(
     userId: number
   ): Promise<Omit<UserType, 'password' | 'refreshToken'> | null> {
-    // 1. Fetch user with lastActivityAt for comparison
     const user = await prisma.user.findUnique({
       where: { id: userId },
       select: {
@@ -37,7 +34,7 @@ export class AuthService {
         settings: true,
         balance: true,
         reputation: true,
-        lastActivityAt: true, // Required for the check
+        lastActivityAt: true,
         createdAt: true,
         updatedAt: true,
       },
@@ -45,7 +42,6 @@ export class AuthService {
 
     if (!user) return null;
 
-    // 2. Throttling Logic: 6 hours (in milliseconds)
     const SIX_HOURS = 6 * 60 * 60 * 1000;
     const now = new Date().getTime();
     const lastActivity = user.lastActivityAt
@@ -53,36 +49,54 @@ export class AuthService {
       : 0;
 
     if (now - lastActivity > SIX_HOURS) {
-      /**
-       * 3. Fire-and-forget update:
-       * We don't 'await' this to keep the middleware response fast.
-       * AI2UI will see the updated timestamp on the next sync cycle.
-       */
       prisma.user
         .update({
           where: { id: userId },
           data: { lastActivityAt: new Date() },
         })
-        .catch((err) => {
-          // Logging error via infrastructure-agnostic way (e.g. console or loggerService)
-          console.error('Failed to update lastActivityAt:', err.message);
-        });
+        .catch((err) =>
+          console.error('Failed to update lastActivityAt:', err.message)
+        );
     }
 
     return user as any;
+  }
+
+  /**
+   * PUBLIC PROFILE: Safe data for social discovery.
+   * No balance, no email, no tokens.
+   */
+  public async getPublicProfile(userId: number) {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        name: true,
+        avatarUrl: true,
+        bio: true,
+        reputation: true,
+        roles: true,
+        createdAt: true,
+        _count: {
+          select: {
+            videos: true,
+            reviews: true,
+          },
+        },
+      },
+    });
+
+    if (!user) throw new Error('User not found');
+    return user;
   }
 
   public async register(data: RegisterInput): Promise<AuthResult> {
     const existingUser = await prisma.user.findUnique({
       where: { email: data.email },
     });
-
-    if (existingUser) {
-      throw new Error('User already exists!');
-    }
+    if (existingUser) throw new Error('User already exists!');
 
     const hashed = await hashPassword(data.password);
-
     const user = await prisma.user.create({
       data: {
         email: data.email,
@@ -116,21 +130,7 @@ export class AuthService {
     });
 
     return {
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        isAdmin: user.isAdmin,
-        roles: user.roles,
-        emailVerified: user.emailVerified,
-        avatarUrl: user.avatarUrl,
-        bio: user.bio,
-        settings: user.settings as Record<string, any>,
-        balance: user.balance,
-        reputation: user.reputation,
-        createdAt: user.createdAt,
-        updatedAt: user.updatedAt,
-      },
+      user: this.mapToSafeUser(user),
       accessToken,
       refreshToken,
     };
@@ -138,13 +138,7 @@ export class AuthService {
 
   public async login(data: LoginInput): Promise<AuthResult> {
     const user = await prisma.user.findUnique({ where: { email: data.email } });
-
-    if (!user) {
-      throw new Error('Invalid email or password!');
-    }
-
-    const valid = await comparePassword(data.password, user.password);
-    if (!valid) {
+    if (!user || !(await comparePassword(data.password, user.password))) {
       throw new Error('Invalid email or password!');
     }
 
@@ -155,25 +149,10 @@ export class AuthService {
       where: { id: user.id },
       data: { refreshToken },
     });
-
     eventService.emitToUser(user.id, 'USER_LOGIN', { userId: user.id });
 
     return {
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        isAdmin: user.isAdmin,
-        roles: user.roles,
-        emailVerified: user.emailVerified,
-        avatarUrl: user.avatarUrl,
-        bio: user.bio,
-        settings: user.settings as Record<string, any>,
-        balance: user.balance,
-        reputation: user.reputation,
-        createdAt: user.createdAt,
-        updatedAt: user.updatedAt,
-      },
+      user: this.mapToSafeUser(user),
       accessToken,
       refreshToken,
     };
@@ -183,7 +162,6 @@ export class AuthService {
     const payload = jwt.verify(currentRefreshToken, REFRESH_SECRET) as {
       userId: number;
     };
-
     const user = await prisma.user.findUnique({
       where: { id: payload.userId },
     });
@@ -201,21 +179,7 @@ export class AuthService {
     });
 
     return {
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        isAdmin: user.isAdmin,
-        roles: user.roles,
-        emailVerified: user.emailVerified,
-        avatarUrl: user.avatarUrl,
-        bio: user.bio,
-        settings: user.settings as Record<string, any>,
-        balance: user.balance,
-        reputation: user.reputation,
-        createdAt: user.createdAt,
-        updatedAt: user.updatedAt,
-      },
+      user: this.mapToSafeUser(user),
       accessToken: newAccessToken,
       refreshToken: newRefreshToken,
     };
@@ -225,20 +189,15 @@ export class AuthService {
     const record = await prisma.emailVerification.findUnique({
       where: { token },
     });
-
-    if (!record || record.expiresAt < new Date()) {
+    if (!record || record.expiresAt < new Date())
       throw new Error('Expired or invalid token');
-    }
 
     const updatedUser = await prisma.user.update({
       where: { id: record.userId },
       data: { emailVerified: true },
     });
 
-    await prisma.emailVerification.deleteMany({
-      where: { token },
-    });
-
+    await prisma.emailVerification.deleteMany({ where: { token } });
     eventService.emitToUser(updatedUser.id, 'USER_UPDATED', {
       emailVerified: true,
     });
@@ -260,13 +219,37 @@ export class AuthService {
         {} as Record<string, any>
       );
 
-    if (Object.keys(safeData).length === 0) {
+    if (Object.keys(safeData).length === 0)
       throw new Error('No valid fields provided');
+
+    // 1. ROTATION LOGIC: Clean up old avatar if a new one is provided
+    if (safeData.avatarUrl) {
+      try {
+        const currentUser = await prisma.user.findUnique({
+          where: { id: userId },
+          select: { avatarUrl: true },
+        });
+
+        // Delete from Supabase only if the path has actually changed
+        if (
+          currentUser?.avatarUrl &&
+          currentUser.avatarUrl !== safeData.avatarUrl
+        ) {
+          await storageService.deleteFile(currentUser.avatarUrl);
+        }
+      } catch (err) {
+        // Log but don't block the profile update
+        console.error('[AuthService] Avatar rotation failed:', err);
+      }
     }
 
+    // 2. DB UPDATE
     const updated = await prisma.user.update({
       where: { id: userId },
-      data: safeData,
+      data: {
+        ...safeData,
+        lastActivityAt: new Date(), // Sync activity on profile changes
+      },
     });
 
     eventService.emitToUser(userId, 'USER_UPDATED', safeData);
@@ -280,10 +263,8 @@ export class AuthService {
     newPass: string
   ): Promise<void> {
     const user = await prisma.user.findUnique({ where: { id: userId } });
-    if (!user) throw new Error('User not found');
-
-    const valid = await comparePassword(oldPass, user.password);
-    if (!valid) throw new Error('Invalid current password');
+    if (!user || !(await comparePassword(oldPass, user.password)))
+      throw new Error('Invalid current password');
 
     const hashed = await hashPassword(newPass);
     await prisma.user.update({
@@ -291,9 +272,6 @@ export class AuthService {
       data: { password: hashed, refreshToken: null },
     });
 
-    eventService.emitToUser(userId, 'PASSWORD_CHANGED', {
-      timestamp: new Date(),
-    });
     eventService.emitToUser(userId, 'USER_LOGOUT', {
       reason: 'Password updated',
     });
@@ -304,15 +282,12 @@ export class AuthService {
       where: { id: userId },
       data: { refreshToken: null },
     });
-
     eventService.emitToUser(userId, 'USER_LOGOUT', { message: 'Logged out' });
   }
 
   public async resendVerificationEmail(userId: number) {
     const user = await prisma.user.findUnique({ where: { id: userId } });
-    if (!user) {
-      throw new Error('User not found');
-    }
+    if (!user) throw new Error('User not found');
 
     const token = crypto.randomBytes(32).toString('hex');
     const expires = new Date(Date.now() + 1000 * 60 * 60);
@@ -322,8 +297,55 @@ export class AuthService {
 
     const baseUrl = process.env.BASE_URL || 'http://localhost:5173';
     const verifyUrl = `${baseUrl}/activate/${token}`;
-
     await emailService.sendVerificationEmail(user.email, verifyUrl);
+  }
+
+  public async addRole(userId: number, targetRole: Role) {
+    return await prisma.$transaction(async (tx) => {
+      const user = await tx.user.findUnique({ where: { id: userId } });
+
+      if (!user) throw new Error('User not found');
+      if (user.roles.includes(targetRole))
+        throw new Error('Role already assigned');
+
+      if (user.reputation < 0) {
+        throw new Error(
+          `Access denied: Your reputation (${user.reputation}) is too low to acquire new roles.`
+        );
+      }
+
+      const updatedUser = await tx.user.update({
+        where: { id: userId },
+        data: {
+          roles: { push: targetRole },
+          lastActivityAt: new Date(),
+        },
+      });
+
+      eventService.emitToUser(userId, 'USER_UPDATED', {
+        roles: updatedUser.roles,
+      });
+
+      return updatedUser;
+    });
+  }
+
+  private mapToSafeUser(user: any) {
+    return {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      isAdmin: user.isAdmin,
+      roles: user.roles,
+      emailVerified: user.emailVerified,
+      avatarUrl: user.avatarUrl,
+      bio: user.bio,
+      settings: user.settings as Record<string, any>,
+      balance: user.balance,
+      reputation: user.reputation,
+      createdAt: user.createdAt,
+      updatedAt: user.updatedAt,
+    };
   }
 }
 

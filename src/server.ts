@@ -1,6 +1,9 @@
+import dotenv from 'dotenv';
+
+dotenv.config();
+
 import express from 'express';
 import cors from 'cors';
-import dotenv from 'dotenv';
 import cookieParser from 'cookie-parser';
 
 import authRouter from './routes/auth';
@@ -9,11 +12,10 @@ import videoRouter from './routes/video';
 import interactionRouter from './routes/interaction';
 import reputationRouter from './routes/reputation';
 import eventRouter from './routes/events';
+import adminRouter from './routes/admin';
 
 import { initTransactionWorker } from './workers/transaction-worker';
 import { initReputationWorker } from './workers/reputation-worker';
-
-dotenv.config();
 
 const app = express();
 app.use(
@@ -32,6 +34,7 @@ app.use('/api/videos', videoRouter);
 app.use('/api/interactions', interactionRouter);
 app.use('/api/reputation', reputationRouter);
 app.use('/api/events', eventRouter);
+app.use('/api/admin', adminRouter);
 
 const PORT = process.env.PORT || 3000;
 

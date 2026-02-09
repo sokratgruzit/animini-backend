@@ -13,35 +13,6 @@ import {
 import { Genre } from '@prisma/client';
 
 /**
- * ADMIN action: Approve a video to move it from MODERATION to PUBLISHED
- */
-export const approveVideo = async (req: AuthRequest, res: Response) => {
-  try {
-    const { id } = req.params;
-
-    if (!id) {
-      return res
-        .status(400)
-        .json({ success: false, message: 'Video ID is required' });
-    }
-
-    // Call the service method we discussed
-    const video = await videoService.approveVideo(id);
-
-    return res.json({
-      success: true,
-      message: 'Video approved and funding is now open',
-      data: video,
-    });
-  } catch (e: any) {
-    return res.status(500).json({
-      success: false,
-      message: e.message || 'Failed to approve video',
-    });
-  }
-};
-
-/**
  * PUBLIC action: Fetch the main discover feed with snapshot data
  */
 export const getPublicFeed = async (req: AuthRequest, res: Response) => {
