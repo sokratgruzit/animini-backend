@@ -22,7 +22,7 @@ export const getPublicFeed = async (req: AuthRequest, res: Response) => {
     const result = await videoService.getPublicFeed({
       cursor: validatedQuery.cursor,
       limit: validatedQuery.limit,
-      genre: validatedQuery.genre as Genre, // Changed from tags to genre
+      genre: validatedQuery.genre as Genre,
       type: validatedQuery.type as any,
     });
 

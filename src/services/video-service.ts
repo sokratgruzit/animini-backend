@@ -49,7 +49,7 @@ export class VideoService {
       where,
       orderBy,
       include: {
-        author: { select: { name: true, avatarUrl: true } },
+        author: { select: { name: true, avatarUrl: true, id: true } },
         videos: {
           orderBy: { createdAt: 'desc' },
           select: {
@@ -83,6 +83,7 @@ export class VideoService {
         genre: s.genre,
         totalEarnings: s.totalEarnings,
         author: {
+          id: s.author.id,
           name: s.author.name || 'Anonymous',
           avatar: s.author.avatarUrl,
         },
