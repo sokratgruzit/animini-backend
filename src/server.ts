@@ -13,6 +13,7 @@ import interactionRouter from './routes/interaction';
 import reputationRouter from './routes/reputation';
 import eventRouter from './routes/events';
 import adminRouter from './routes/admin';
+import analyticsRouter from './routes/analytics';
 
 import { initTransactionWorker } from './workers/transaction-worker';
 import { initReputationWorker } from './workers/reputation-worker';
@@ -35,6 +36,7 @@ app.use('/api/interactions', interactionRouter);
 app.use('/api/reputation', reputationRouter);
 app.use('/api/events', eventRouter);
 app.use('/api/admin', adminRouter);
+app.use('/api/analytics', analyticsRouter);
 
 const PORT = process.env.PORT || 3000;
 
