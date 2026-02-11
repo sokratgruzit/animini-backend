@@ -1,6 +1,7 @@
 import { prisma } from '../client';
 import { Prisma } from '@prisma/client';
 import { REPUTATION_ECONOMY } from '../constants';
+import { eventService } from './event-service';
 
 export class ReputationService {
   /**
@@ -61,6 +62,10 @@ export class ReputationService {
 
       if (!user) throw new Error('User not found for reputation update');
 
+      eventService.emitToUser(userId, 'REPUTATION_SUCCESS', {
+        message: `Reputation emitted.`,
+      });
+
       const weightedAmount = this.calculateWeightedGain(
         user.reputation,
         rawAmount
@@ -109,6 +114,10 @@ export class ReputationService {
     txClient?: Prisma.TransactionClient // Added support for external transaction
   ) {
     const atomicWork = async (tx: Prisma.TransactionClient) => {
+      eventService.emitToUser(userId, 'REPUTATION_DECAY', {
+        message: `Reputation lost.`,
+      });
+
       const updatedUser = await tx.user.update({
         where: { id: userId },
         data: {

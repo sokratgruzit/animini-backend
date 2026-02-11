@@ -39,7 +39,9 @@ export class WalletService {
       where: { id: userId },
       select: { balance: true, reputation: true },
     });
+
     if (!user) throw new Error('User not found');
+
     return { balance: user.balance, reputation: user.reputation };
   }
 
