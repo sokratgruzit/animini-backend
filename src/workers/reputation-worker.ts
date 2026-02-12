@@ -1,6 +1,7 @@
 import cron from 'node-cron';
 import { prisma } from '../client';
 import { loggerService } from '../services/logger-service';
+import { eventService } from '../services/event-service';
 import { REPUTATION_ECONOMY } from '../constants';
 
 /**
@@ -40,6 +41,10 @@ export const initReputationWorker = () => {
         inactiveUsers.flatMap((user) => {
           const decayAmount = user.reputation * PERCENT;
           const newReputation = Math.max(0, user.reputation - decayAmount);
+
+          eventService.emitToUser(user.id, 'REPUTATION_DECAY', {
+            message: `Reputation lost.`,
+          });
 
           return [
             // 1. Update user balance

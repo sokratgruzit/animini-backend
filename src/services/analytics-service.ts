@@ -22,7 +22,11 @@ export class AnalyticsService {
     startDate.setDate(startDate.getDate() - days);
 
     // Run heavy aggregations in parallel
-    const tasks: Promise<any>[] = [this.getWalletSeries(userId, startDate)];
+    const tasks: Promise<any>[] = [
+      this.getWalletSeries(userId, startDate),
+      this.getTopUsersByRole('AUTHOR', 10),
+      this.getTopUsersByRole('CRITIC', 10),
+    ];
 
     if (roles.includes('AUTHOR') || roles.includes('CRITIC')) {
       tasks.push(this.getReputationSeries(userId, startDate));
@@ -32,14 +36,40 @@ export class AnalyticsService {
       tasks.push(this.getAuthorProductionStats(userId));
     }
 
-    const [wallet, reputation, production] = await Promise.all(tasks);
+    const [wallet, topAuthors, topCritics, reputation, production] =
+      await Promise.all(tasks);
 
     return {
       wallet: this.fillWalletGaps(wallet, days),
       reputation: reputation ? this.fillReputationGaps(reputation, days) : null,
+      topAuthors,
+      topCritics,
       production: production || null,
       generatedAt: new Date().toISOString(),
     };
+  }
+
+  /**
+   * Fetches top users by specific role sorted by reputation descending
+   */
+  private async getTopUsersByRole(role: Role, limit: number) {
+    return await prisma.user.findMany({
+      where: {
+        roles: {
+          has: role,
+        },
+      },
+      select: {
+        id: true,
+        name: true,
+        avatarUrl: true,
+        reputation: true,
+      },
+      orderBy: {
+        reputation: 'desc',
+      },
+      take: limit,
+    });
   }
 
   /**
