@@ -22,7 +22,7 @@ import { initReputationWorker } from './workers/reputation-worker';
 const app = express();
 app.use(
   cors({
-    origin: ['http://localhost:5173'],
+    origin: ['http://localhost:5173', 'https://animini-frontend.vercel.app'],
     credentials: true,
   })
 );
