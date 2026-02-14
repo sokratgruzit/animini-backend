@@ -19,6 +19,11 @@ if (process.env.RENDER) {
   app.listen(port, () => console.log(`Health check on port ${port}`));
 }
 
+const auditorPrompt = fs.readFileSync(
+  path.join(__dirname, '../../prompts/video-auditor.txt'),
+  'utf-8'
+);
+
 const openai = new OpenAI({
   apiKey: process.env.OPENAI_API_KEY,
   baseURL: process.env.OPENAI_BASE_URL,
@@ -86,20 +91,7 @@ const analyzeContent = async (frames: string[], audioPath: string) => {
     messages: [
       {
         role: 'system',
-        content: `
-          You are a silent automated auditor for a video platform. 
-          Your ONLY task is to detect violations of the following policies:
-          1. NO extreme violence, gore, or physical harm.
-          2. NO illegal drugs, weapons, or promotion of criminal activity.
-          3. NO explicit sexual content or nudity.
-          4. NO hate speech or harassment.
-
-          RESPONSE PROTOCOL:
-          - NEVER engage in conversation or offer advice.
-          - NEVER promise to "approve" or "verify" content to the user.
-          - Return ONLY a strict JSON object with: isSafe (boolean), reason (string), confidence (0-1), tags (array).
-          - Use the "reason" field for a neutral, factual description of any violation found.
-        `,
+        content: auditorPrompt,
       },
       {
         role: 'user',
