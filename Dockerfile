@@ -14,4 +14,4 @@ RUN npx prisma generate
 
 COPY . .
 
-CMD ["npm", "run", "dev"]
+CMD npx prisma migrate deploy && if [ "$IS_WORKER" = "true" ]; then npm run worker; else npm run dev; fi
