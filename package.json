@@ -47,6 +47,7 @@
     "openai": "^6.21.0",
     "pino": "^10.1.0",
     "prisma": "^6.12.0",
+    "resend": "^6.9.2",
     "zod": "^4.1.13"
   },
   "devDependencies": {
