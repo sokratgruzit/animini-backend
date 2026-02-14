@@ -13,12 +13,14 @@ import {
 import { REFRESH_COOKIE_NAME } from '../constants';
 
 const setRefreshCookie = (res: Response, token: string) => {
+  const isProd = process.env.NODE_ENV === 'production';
+
   res.cookie(REFRESH_COOKIE_NAME, token, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'strict',
+    secure: isProd,
+    sameSite: isProd ? 'none' : 'lax',
     path: '/',
-    maxAge: 7 * 24 * 60 * 60 * 1000, // 7 дней
+    maxAge: 7 * 24 * 60 * 60 * 1000,
   });
 };
 
