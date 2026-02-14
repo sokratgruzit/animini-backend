@@ -34,7 +34,7 @@ export class EmailService {
         console.log(`[Resend] Sending to ${to}`);
 
         const { error } = await resend.emails.send({
-          from: 'Animini <onboarding@resend.dev>',
+          from: 'Animini <onboarding@animini.space>',
           to: [to],
           subject: subject,
           text: text,
