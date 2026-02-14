@@ -16,4 +16,6 @@ COPY . .
 
 RUN npm run build
 
+RUN cp -r src/prompts dist/prompts || mkdir -p dist/prompts && cp src/prompts/* dist/prompts/
+
 CMD npx prisma migrate deploy && if [ "$IS_WORKER" = "true" ]; then node dist/workers/moderation.js; else node dist/server.js; fi
