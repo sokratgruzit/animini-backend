@@ -14,4 +14,6 @@ RUN npx prisma generate
 
 COPY . .
 
-CMD npx prisma migrate deploy && if [ "$IS_WORKER" = "true" ]; then npm run worker; else npm run dev; fi
+RUN npm run build
+
+CMD npx prisma migrate deploy && if [ "$IS_WORKER" = "true" ]; then node dist/workers/moderation.js; else node dist/server.js; fi
