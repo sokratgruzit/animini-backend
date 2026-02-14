@@ -1,3 +1,4 @@
+import express from 'express';
 import { Worker, Job } from 'bullmq';
 import { Redis } from 'ioredis';
 import ffmpeg from 'fluent-ffmpeg';
@@ -10,6 +11,13 @@ import { storageService } from '../services/storage-service';
 import { videoService } from '../services/video-service';
 import { eventService } from '../services/event-service';
 import { VideoStatus } from '@prisma/client';
+
+if (process.env.RENDER) {
+  const app = express();
+  const port = process.env.PORT || 10000;
+  app.get('/', (_req, res) => res.send('Worker Alive'));
+  app.listen(port, () => console.log(`Health check on port ${port}`));
+}
 
 const openai = new OpenAI({
   apiKey: process.env.OPENAI_API_KEY,
