@@ -33,20 +33,28 @@ export class EmailService {
 
     try {
       const transporter = this.getTransporter();
+
+      console.log(
+        `[SMTP] Sending to ${to} via ${process.env.SMTP_HOST}:${process.env.SMTP_PORT}`
+      );
+
       await transporter.sendMail({
         from: `"Animini" <${process.env.SMTP_USER}>`,
         to: to,
         subject: 'Email verification',
         text: message,
       });
+
       loggerService.info({ userEmail: to }, `Verification email sent`);
-    } catch (error) {
+    } catch (error: any) {
+      console.error('[SMTP ERROR]:', error.message);
+
       loggerService.error(
-        { error, userEmail: to },
+        { error: error.message, userEmail: to },
         'Failed to send verification email'
       );
 
-      throw new Error('Failed to send verification email');
+      throw new Error(`SMTP Failed: ${error.message}`);
     }
   }
 }
