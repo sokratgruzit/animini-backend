@@ -1,7 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 
 declare global {
-  // добавляем поле prisma в глобальный объект
   var prisma: PrismaClient | undefined;
 }
 
