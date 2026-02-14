@@ -4,6 +4,7 @@ import { VIDEO_ECONOMY } from '../constants';
 import { eventService } from './event-service';
 import { transactionService } from './transaction-service';
 import { walletService } from './wallet-service';
+import { moderationQueue } from '../workers/queue';
 import { CreateSeriesInput, CreateVideoInput } from '../utils/validation';
 
 export class VideoService {
@@ -176,7 +177,6 @@ export class VideoService {
           );
         }
 
-        // Reset activity timer
         await tx.user.update({
           where: { id: authorId },
           data: { lastActivityAt: new Date() },
@@ -198,6 +198,17 @@ export class VideoService {
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
     );
+
+    // 3. Queue AI Moderation
+    try {
+      await moderationQueue.add('moderate', {
+        videoId: video.id,
+        fileKey: video.url,
+        userId: authorId,
+      });
+    } catch (err: any) {
+      console.error('[VideoService] Queue Error:', err.message);
+    }
 
     // Ensure UI sees the new balance after creation fee
     await walletService.notifyBalanceUpdate(authorId);

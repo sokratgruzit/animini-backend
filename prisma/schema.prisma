@@ -148,6 +148,10 @@ model Video {
   url            String
   status         VideoStatus @default(DRAFT)
   
+  aiReport       Json?       
+  transcript     String?     
+  moderatorNote  String?     
+  
   votesRequired  Int         @default(1000)
   collectedFunds Int         @default(0)
   isReleased     Boolean     @default(false)

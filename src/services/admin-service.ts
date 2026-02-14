@@ -156,6 +156,33 @@ export class AdminService {
       return updatedVideo;
     });
   }
+
+  public async getModerationQueue() {
+    return await prisma.video.findMany({
+      where: {
+        status: VideoStatus.MODERATION,
+      },
+      select: {
+        id: true,
+        title: true,
+        url: true,
+        aiReport: true,
+        transcript: true,
+        createdAt: true,
+        author: {
+          select: {
+            id: true,
+            email: true,
+            name: true,
+            avatarUrl: true,
+          },
+        },
+      },
+      orderBy: {
+        createdAt: 'asc',
+      },
+    });
+  }
 }
 
 export const adminService = new AdminService();

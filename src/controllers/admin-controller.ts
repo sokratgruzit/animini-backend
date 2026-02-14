@@ -37,3 +37,12 @@ export const terminateVideo = async (req: AuthRequest, res: Response) => {
     return res.status(500).json({ success: false, message: e.message });
   }
 };
+
+export const getModerationQueue = async (req: AuthRequest, res: Response) => {
+  try {
+    const queue = await adminService.getModerationQueue();
+    return res.json({ success: true, data: queue });
+  } catch (e: any) {
+    return res.status(500).json({ success: false, message: e.message });
+  }
+};

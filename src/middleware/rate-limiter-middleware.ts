@@ -7,6 +7,11 @@ const baseConfig = {
   standardHeaders: true,
   legacyHeaders: false,
   skipSuccessfulRequests: false,
+  // Skip limiting for internal Docker network requests (Worker)
+  skip: (req: any) => {
+    const ip = req.ip || req.connection.remoteAddress;
+    return ip?.includes('172.') || ip === '::ffff:127.0.0.1' || ip === '::1';
+  },
 };
 
 // 1. Discover Feed Limiter
@@ -21,7 +26,7 @@ export const feedLimiter = rateLimit({
 export const creationLimiter = rateLimit({
   ...baseConfig,
   windowMs: 15 * 60 * 1000,
-  max: 5,
+  max: 10, // Returned to a reasonable value for users
   message: { success: false, message: 'Creation limit reached' },
 });
 

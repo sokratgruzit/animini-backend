@@ -97,6 +97,15 @@ export const adminActionSchema = z.object({
   reason: z.string().min(5),
 });
 
+export const chatRequestSchema = z.object({
+  prompt: z
+    .string()
+    .trim()
+    .min(1, 'Message cannot be empty')
+    .max(2000, 'Message is too long'),
+  videoId: z.uuid('Invalid video context'),
+});
+
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type DepositInput = z.infer<typeof depositSchema>;
@@ -109,3 +118,4 @@ export type UploadRequestInput = z.infer<typeof uploadRequestSchema>;
 export type AvatarRequestInput = z.infer<typeof avatarRequestSchema>;
 export type PublicFeed = z.infer<typeof publicFeedSchema>;
 export type AdminAction = z.infer<typeof adminActionSchema>;
+export type ChatRequestInput = z.infer<typeof chatRequestSchema>;

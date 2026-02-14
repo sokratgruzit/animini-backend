@@ -3,6 +3,7 @@ import {
   approveVideo,
   recallToModeration,
   terminateVideo,
+  getModerationQueue,
 } from '../controllers/admin-controller';
 import { authMiddleware } from '../middleware/auth-middleware';
 import { adminMiddleware } from '../middleware/admin-middleware';
@@ -33,5 +34,7 @@ router.post('/video/:id/recall', recallToModeration);
  * DELETE /api/admin/video/:id/terminate
  */
 router.delete('/video/:id/terminate', terminateVideo);
+
+router.get('/moderation-queue', getModerationQueue);
 
 export default router;
