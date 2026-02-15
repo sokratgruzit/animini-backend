@@ -27,7 +27,7 @@ app.use(
     origin: [
       'http://localhost:5173',
       'https://animini-frontend.vercel.app',
-      'https://www.animini.space',
+      'https://animini.space',
       /\.vercel\.app$/,
     ],
     credentials: true,
