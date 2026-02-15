@@ -20,6 +20,8 @@ import { initTransactionWorker } from './workers/transaction-worker';
 import { initReputationWorker } from './workers/reputation-worker';
 
 const app = express();
+
+app.set('trust proxy', 1);
 app.use(
   cors({
     origin: [
