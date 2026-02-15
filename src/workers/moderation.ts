@@ -20,7 +20,7 @@ if (process.env.RENDER) {
 }
 
 const auditorPrompt = fs.readFileSync(
-  path.join(__dirname, '../../prompts/video-auditor.txt'),
+  path.join(__dirname, '..', 'prompts', 'video-auditor.txt'),
   'utf-8'
 );
 
