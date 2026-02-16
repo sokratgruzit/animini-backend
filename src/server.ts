@@ -27,6 +27,7 @@ app.use(
       'http://localhost:5173',
       'https://animini-frontend.vercel.app',
       'https://animini.space',
+      'http://89.232.177.68',
       'https://www.animini.space',
       /\.vercel\.app$/,
     ],
