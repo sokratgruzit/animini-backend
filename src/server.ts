@@ -21,16 +21,17 @@ import { initReputationWorker } from './workers/reputation-worker';
 
 const app = express();
 
-app.set('trust proxy', 1);
 app.use(
   cors({
     origin: [
       'http://localhost:5173',
       'https://animini-frontend.vercel.app',
       'https://animini.space',
+      'https://www.animini.space',
       /\.vercel\.app$/,
     ],
     credentials: true,
+    allowedHeaders: ['Content-Type', 'Authorization', 'Accept-Language'],
   })
 );
 app.use(express.json({ limit: '10mb' }));
@@ -47,7 +48,7 @@ app.use('/api/admin', adminRouter);
 app.use('/api/analytics', analyticsRouter);
 app.use('/api/chat', chatRouter);
 
-const PORT = process.env.PORT || 3000;
+const PORT = process.env.PORT || 5000;
 
 app.listen(PORT, () => {
   initTransactionWorker();
