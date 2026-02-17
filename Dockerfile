@@ -16,7 +16,7 @@
 
 # CMD ["npm", "run", "dev"]
 
-# production version above
+# production version above for us
 
 FROM node:20-slim
 
