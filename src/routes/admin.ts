@@ -4,6 +4,8 @@ import {
   recallToModeration,
   terminateVideo,
   getModerationQueue,
+  getGlobalConfig,
+  updateGlobalConfig,
 } from '../controllers/admin-controller';
 import { authMiddleware } from '../middleware/auth-middleware';
 import { adminMiddleware } from '../middleware/admin-middleware';
@@ -16,6 +18,14 @@ const router = Router();
  */
 router.use(authMiddleware);
 router.use(adminMiddleware);
+
+/**
+ * 0. Global Protocol: Manage system limits
+ * GET /api/admin/protocol/config
+ * PATCH /api/admin/protocol/config
+ */
+router.get('/protocol/config', getGlobalConfig);
+router.patch('/protocol/config', updateGlobalConfig);
 
 /**
  * 1. Moderation: Approve video and initialize protocol

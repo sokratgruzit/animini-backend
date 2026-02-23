@@ -42,6 +42,22 @@ export class AuthService {
 
     if (!user) return null;
 
+    const protocol = await prisma.systemConfig.findUnique({
+      where: { id: 'GLOBAL_PROTOCOL' },
+    });
+
+    const enrichedUser = {
+      ...user,
+      settings: {
+        ...(user.settings as any),
+        protocol: {
+          maxSeries: protocol?.maxSeries ?? 0,
+          maxEpisodes: protocol?.maxEpisodes ?? 0,
+          maxVideoSize: protocol?.maxVideoSize ?? 0,
+        },
+      },
+    };
+
     const SIX_HOURS = 6 * 60 * 60 * 1000;
     const now = new Date().getTime();
     const lastActivity = user.lastActivityAt
@@ -59,7 +75,7 @@ export class AuthService {
         );
     }
 
-    return user as any;
+    return enrichedUser as any;
   }
 
   /**
@@ -111,6 +127,10 @@ export class AuthService {
       },
     });
 
+    const protocol = await prisma.systemConfig.findUnique({
+      where: { id: 'GLOBAL_PROTOCOL' },
+    });
+
     const token = crypto.randomBytes(32).toString('hex');
     const expires = new Date(Date.now() + 1000 * 60 * 60);
     await prisma.emailVerification.create({
@@ -130,7 +150,7 @@ export class AuthService {
     });
 
     return {
-      user: this.mapToSafeUser(user),
+      user: this.mapToSafeUser(user, protocol),
       accessToken,
       refreshToken,
     };
@@ -138,6 +158,10 @@ export class AuthService {
 
   public async login(data: LoginInput): Promise<AuthResult> {
     const user = await prisma.user.findUnique({ where: { email: data.email } });
+    const protocol = await prisma.systemConfig.findUnique({
+      where: { id: 'GLOBAL_PROTOCOL' },
+    });
+
     if (!user || !(await comparePassword(data.password, user.password))) {
       throw new Error('Invalid email or password!');
     }
@@ -152,7 +176,7 @@ export class AuthService {
     eventService.emitToUser(user.id, 'USER_LOGIN', { userId: user.id });
 
     return {
-      user: this.mapToSafeUser(user),
+      user: this.mapToSafeUser(user, protocol),
       accessToken,
       refreshToken,
     };
@@ -164,6 +188,9 @@ export class AuthService {
     };
     const user = await prisma.user.findUnique({
       where: { id: payload.userId },
+    });
+    const protocol = await prisma.systemConfig.findUnique({
+      where: { id: 'GLOBAL_PROTOCOL' },
     });
 
     if (!user || user.refreshToken !== currentRefreshToken) {
@@ -179,7 +206,7 @@ export class AuthService {
     });
 
     return {
-      user: this.mapToSafeUser(user),
+      user: this.mapToSafeUser(user, protocol),
       accessToken: newAccessToken,
       refreshToken: newRefreshToken,
     };
@@ -330,7 +357,7 @@ export class AuthService {
     });
   }
 
-  private mapToSafeUser(user: any) {
+  private mapToSafeUser(user: any, protocol: any = null) {
     return {
       id: user.id,
       email: user.email,
@@ -340,7 +367,14 @@ export class AuthService {
       emailVerified: user.emailVerified,
       avatarUrl: user.avatarUrl,
       bio: user.bio,
-      settings: user.settings as Record<string, any>,
+      settings: {
+        ...((user.settings as Record<string, any>) || {}),
+        protocol: {
+          maxSeries: protocol?.maxSeries ?? 0,
+          maxEpisodes: protocol?.maxEpisodes ?? 0,
+          maxVideoSize: protocol?.maxVideoSize ?? 0,
+        },
+      },
       balance: user.balance,
       reputation: user.reputation,
       createdAt: user.createdAt,

@@ -106,6 +106,13 @@ export const chatRequestSchema = z.object({
   videoId: z.uuid('Invalid video context'),
 });
 
+export const protocolLimitsSchema = z.object({
+  maxSeries: z.number().int().min(0).default(0),
+  maxEpisodes: z.number().int().min(0).default(0),
+  maxVideoSize: z.number().int().min(0).default(0),
+});
+
+export type ProtocolLimitsInput = z.infer<typeof protocolLimitsSchema>;
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type DepositInput = z.infer<typeof depositSchema>;

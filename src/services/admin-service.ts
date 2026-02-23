@@ -183,6 +183,36 @@ export class AdminService {
       },
     });
   }
+
+  public async getGlobalConfig() {
+    return await prisma.systemConfig.upsert({
+      where: { id: 'GLOBAL_PROTOCOL' },
+      update: {},
+      create: {
+        id: 'GLOBAL_PROTOCOL',
+        maxSeries: 0,
+        maxEpisodes: 0,
+        maxVideoSize: 0,
+      },
+    });
+  }
+
+  public async updateGlobalConfig(data: {
+    maxSeries?: number;
+    maxEpisodes?: number;
+    maxVideoSize?: number;
+  }) {
+    return await prisma.systemConfig.upsert({
+      where: { id: 'GLOBAL_PROTOCOL' },
+      update: data,
+      create: {
+        id: 'GLOBAL_PROTOCOL',
+        maxSeries: data.maxSeries ?? 0,
+        maxEpisodes: data.maxEpisodes ?? 0,
+        maxVideoSize: data.maxVideoSize ?? 0,
+      },
+    });
+  }
 }
 
 export const adminService = new AdminService();

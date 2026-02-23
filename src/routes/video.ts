@@ -10,6 +10,7 @@ import {
 import { authMiddleware } from '../middleware/auth-middleware';
 import { verifiedMiddleware } from '../middleware/verified-middleware';
 import { roleMiddleware } from '../middleware/role-middleware';
+import { checkProtocolLimits } from '../middleware/limit-middleware'; // NEW
 import {
   feedLimiter,
   creationLimiter,
@@ -20,13 +21,13 @@ const router = Router();
 
 /**
  * 1. Public Feed: Main discover grid with snapshot data
- * Limit: feedLimiter applied to prevent DB hammering.
  */
 router.get('/discover', authMiddleware, feedLimiter, getPublicFeed);
 
 /**
  * 2. Storage: Get secure URL for Supabase upload
- * Limit: creationLimiter to prevent storage abuse and spam.
+ * Added VIDEO limit check to prevent getting upload URL if series is full
+ * or if requested file size exceeds global protocol.
  */
 router.post(
   '/upload-url',
@@ -34,12 +35,13 @@ router.post(
   verifiedMiddleware,
   roleMiddleware([Role.AUTHOR]),
   creationLimiter,
+  checkProtocolLimits('VIDEO'), // NEW
   getUploadUrl
 );
 
 /**
  * 3. Series: Create a new project container
- * Limit: creationLimiter applied.
+ * Added SERIES limit check.
  */
 router.post(
   '/series',
@@ -47,12 +49,13 @@ router.post(
   verifiedMiddleware,
   roleMiddleware([Role.AUTHOR]),
   creationLimiter,
+  checkProtocolLimits('SERIES'), // NEW
   createSeries
 );
 
 /**
  * 4. Video: Create an episode within a series
- * Limit: creationLimiter applied.
+ * Added VIDEO limit check (counts episodes in series).
  */
 router.post(
   '/',
@@ -60,12 +63,12 @@ router.post(
   verifiedMiddleware,
   roleMiddleware([Role.AUTHOR]),
   creationLimiter,
+  checkProtocolLimits('VIDEO'), // NEW
   createVideo
 );
 
 /**
  * 5. Workspace: Fetch author's series and videos
- * Allowed: Standard author workspace, no strict limit needed.
  */
 router.get(
   '/workspace',
