@@ -154,7 +154,7 @@ export class WalletService {
     if (!transaction.externalId) return TransactionStatus.PENDING;
 
     const response = await fetch(
-      `https://api.yookassa.ru/${transaction.externalId}`,
+      `https://api.yookassa.ru/v3/payments/${transaction.externalId}`,
       {
         headers: {
           Authorization:
