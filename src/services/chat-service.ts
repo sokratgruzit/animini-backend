@@ -18,13 +18,17 @@ export const chatService = {
       select: { transcript: true },
     });
 
-    if (!video || !video.transcript) {
+    if (!video) {
       throw new Error('Video context (transcript) not found');
     }
 
+    const transcriptStatus = video?.transcript
+      ? video.transcript
+      : '[SYSTEM_NOTE: The video is currently being processed. Transcript is NOT yet available.]';
+
     const instructions = template.replace(
       '{{videoTranscript}}',
-      video.transcript
+      transcriptStatus
     );
 
     return await openai.chat.completions.create({

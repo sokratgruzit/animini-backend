@@ -154,7 +154,7 @@ export class WalletService {
     if (!transaction.externalId) return TransactionStatus.PENDING;
 
     const response = await fetch(
-      `https://api.yookassa.ru{transaction.externalId}`,
+      `https://api.yookassa.ru/${transaction.externalId}`,
       {
         headers: {
           Authorization:
@@ -282,6 +282,7 @@ export class WalletService {
 
     eventService.broadcast('VIDEO_PROGRESS_UPDATED', {
       videoId,
+      seriesId: updatedVideoResult.seriesId,
       collectedFunds: updatedVideoResult.collectedFunds,
       votesRequired: updatedVideoResult.votesRequired,
     });
