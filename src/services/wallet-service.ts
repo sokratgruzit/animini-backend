@@ -166,6 +166,8 @@ export class WalletService {
       }
     );
 
+    console.log(response);
+
     const data: any = await response.json();
     if (data.status === 'succeeded') {
       await this.completeDeposit(transactionId);
