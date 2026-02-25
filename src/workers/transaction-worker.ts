@@ -3,7 +3,7 @@ import { walletService } from '../services/wallet-service';
 import { loggerService } from '../services/logger-service';
 
 export const initTransactionWorker = () => {
-  cron.schedule('*/10 * * * *', async () => {
+  cron.schedule('* * * * *', async () => {
     loggerService.info('Starting wallet maintenance tasks...');
 
     try {
