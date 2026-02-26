@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ReviewType, Genre } from '@prisma/client';
 
-import { PASSWORD_VALIDATION_REGEX, VIDEO_ECONOMY } from '../constants';
+import { PASSWORD_VALIDATION_REGEX } from '../constants';
 
 export const registerSchema = z.object({
   email: z.email('Invalid email format'),

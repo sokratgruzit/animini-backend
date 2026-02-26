@@ -42,6 +42,7 @@ enum ReviewType {
 }
 
 enum Genre {
+  GAMES
   CYBERPUNK
   SLICE_OF_LIFE
   DARK_FANTASY
