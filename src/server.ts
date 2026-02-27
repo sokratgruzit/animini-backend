@@ -15,6 +15,7 @@ import eventRouter from './routes/events';
 import adminRouter from './routes/admin';
 import analyticsRouter from './routes/analytics';
 import chatRouter from './routes/chat';
+import guestRouter from './routes/guest';
 
 import { initTransactionWorker } from './workers/transaction-worker';
 import { initReputationWorker } from './workers/reputation-worker';
@@ -48,6 +49,7 @@ app.use('/api/events', eventRouter);
 app.use('/api/admin', adminRouter);
 app.use('/api/analytics', analyticsRouter);
 app.use('/api/chat', chatRouter);
+app.use('/api/guest', guestRouter);
 
 const PORT = process.env.PORT || 5000;
 

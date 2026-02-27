@@ -121,20 +121,23 @@ model ReputationLog {
 }
 
 model Series {
-  id             String      @id @default(uuid())
-  title          String
-  description    String?
-  coverUrl       String?     
-  genre          Genre       
-  totalEarnings  Int         @default(0)
-  author         User        @relation(fields: [authorId], references: [id])
-  authorId       Int
-  videos         Video[]     
-  createdAt      DateTime    @default(now())
-  updatedAt      DateTime    @updatedAt
+  id               String      @id @default(uuid())
+  title            String
+  description      String?
+  coverUrl         String?     
+  genre            Genre       
+  expectedEpisodes Int         @default(1)
+  isCompleted      Boolean     @default(false)
+  totalEarnings    Int         @default(0)
+  author           User        @relation(fields: [authorId], references: [id])
+  authorId         Int
+  videos           Video[]     
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
 
   @@index([authorId])
   @@index([genre])
+  @@index([isCompleted])
 }
 
 model Video {
@@ -142,6 +145,7 @@ model Video {
   title          String
   description    String?
   url            String
+  episodeNumber  Int         @default(1)
   status         VideoStatus @default(DRAFT)
   aiReport       Json?       
   transcript     String?     

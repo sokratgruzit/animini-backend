@@ -39,6 +39,7 @@ export const createSeriesSchema = z.object({
     (val) => (val === '' ? undefined : val),
     z.url('Invalid cover image URL').optional()
   ),
+  expectedEpisodes: z.number().int().min(1, 'At least 1 episode is required'),
   genre: z.enum(GENRE_VALUES).superRefine((val, ctx) => {
     if (!GENRE_VALUES.includes(val)) {
       ctx.addIssue({
@@ -53,6 +54,7 @@ export const createVideoSchema = z.object({
   title: z.string().min(3, 'Title must be at least 3 characters').max(100),
   description: z.string().max(500).optional(),
   url: z.url(),
+  episodeNumber: z.number().int().min(1, 'Episode number must be at least 1'),
   seriesId: z.uuid('Series selection is required'),
 });
 
@@ -69,7 +71,7 @@ export const createReviewSchema = z.object({
 
 export const voteReviewSchema = z.object({
   reviewId: z.uuid(),
-  isCancel: z.boolean().optional().default(false), // Added to support cancellation votes
+  isCancel: z.boolean().optional().default(false),
 });
 
 export const uploadRequestSchema = z.object({

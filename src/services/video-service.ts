@@ -8,10 +8,6 @@ import { moderationQueue } from '../workers/queue';
 import { CreateSeriesInput, CreateVideoInput } from '../utils/validation';
 
 export class VideoService {
-  /**
-   * PUBLIC FEED (DISCOVER)
-   * Optimized for high loads. Filters by single Genre.
-   */
   public async getPublicFeed(query: {
     cursor?: string;
     limit?: number;
@@ -32,10 +28,7 @@ export class VideoService {
     }
 
     if (type === 'completed') {
-      where.videos = {
-        every: { isReleased: true },
-        some: { status: VideoStatus.PUBLISHED },
-      };
+      where.isCompleted = true;
     }
 
     let orderBy: Prisma.SeriesOrderByWithRelationInput = { createdAt: 'desc' };
@@ -52,15 +45,17 @@ export class VideoService {
       include: {
         author: { select: { name: true, avatarUrl: true, id: true } },
         videos: {
-          orderBy: { createdAt: 'desc' },
+          orderBy: { episodeNumber: 'asc' },
           select: {
             id: true,
             title: true,
+            url: true,
             status: true,
             isReleased: true,
             collectedFunds: true,
             votesRequired: true,
             createdAt: true,
+            episodeNumber: true,
           },
         },
       },
@@ -82,6 +77,8 @@ export class VideoService {
         description: s.description,
         coverUrl: s.coverUrl,
         genre: s.genre,
+        isCompleted: s.isCompleted,
+        expectedEpisodes: s.expectedEpisodes,
         totalEarnings: s.totalEarnings,
         author: {
           id: s.author.id,
@@ -92,6 +89,7 @@ export class VideoService {
           ? {
               id: activeEpisode.id,
               title: activeEpisode.title,
+              url: activeEpisode.url,
               progress:
                 activeEpisode.votesRequired > 0
                   ? Math.floor(
@@ -104,7 +102,7 @@ export class VideoService {
             }
           : null,
         stats: {
-          totalEpisodes: s.videos.length,
+          totalEpisodes: s.expectedEpisodes,
           releasedCount,
         },
       };
@@ -116,22 +114,30 @@ export class VideoService {
     return { items, nextCursor };
   }
 
-  /**
-   * AUTHOR action: Creates a new series.
-   */
   public async createSeries(authorId: number, data: CreateSeriesInput) {
+    const config = await prisma.systemConfig.findUnique({
+      where: { id: 'GLOBAL_PROTOCOL' },
+    });
+
+    if (config && data.expectedEpisodes > config.maxEpisodes) {
+      throw new Error(
+        `Protocol limit exceeded: max ${config.maxEpisodes} episodes allowed.`
+      );
+    }
+
     const series = await prisma.series.create({
       data: {
         title: data.title,
         description: data.description,
         coverUrl: data.coverUrl,
         genre: data.genre as Genre,
+        expectedEpisodes: data.expectedEpisodes,
+        isCompleted: false,
         totalEarnings: 0,
         authorId,
       },
     });
 
-    // Reset decay timer on activity
     await prisma.user.update({
       where: { id: authorId },
       data: { lastActivityAt: new Date() },
@@ -140,20 +146,15 @@ export class VideoService {
     eventService.emitToUser(authorId, 'SERIES_CREATED', {
       id: series.id,
       title: series.title,
-      message: `Series "${series.title}" created successfully!`,
+      message: `Series "${series.title}" created with ${data.expectedEpisodes} episodes plan.`,
     });
 
     return series;
   }
 
-  /**
-   * AUTHOR action: Creates episode.
-   * PROTECTED against concurrent requests (Race Conditions).
-   */
   public async createVideo(authorId: number, data: CreateVideoInput) {
     const fee = VIDEO_ECONOMY.CREATION_FEE || 500;
 
-    // 1. Deduct funds via sequential queue
     await transactionService.execute(
       authorId,
       -fee,
@@ -161,9 +162,29 @@ export class VideoService {
       { seriesId: data.seriesId } as any
     );
 
-    // 2. Create video record with business logic checks
     const video = await prisma.$transaction(
       async (tx) => {
+        const series = await tx.series.findUnique({
+          where: { id: data.seriesId },
+          include: { _count: { select: { videos: true } } },
+        });
+
+        const config = await prisma.systemConfig.findUnique({
+          where: { id: 'GLOBAL_PROTOCOL' },
+        });
+
+        if (series && config && series.expectedEpisodes > config.maxEpisodes) {
+          throw new Error(
+            `Protocol limit exceeded: max ${config.maxEpisodes} episodes allowed.`
+          );
+        }
+
+        if (!series) throw new Error('Series not found');
+        if (series.isCompleted) throw new Error('Series is already completed');
+        if (series._count.videos >= series.expectedEpisodes) {
+          throw new Error('Episode limit reached for this series contract');
+        }
+
         const activeVideo = await tx.video.findFirst({
           where: {
             seriesId: data.seriesId,
@@ -187,6 +208,7 @@ export class VideoService {
             title: data.title,
             description: data.description,
             url: data.url,
+            episodeNumber: data.episodeNumber,
             seriesId: data.seriesId,
             authorId,
             status: VideoStatus.DRAFT,
@@ -199,7 +221,6 @@ export class VideoService {
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
     );
 
-    // 3. Queue AI Moderation
     try {
       await moderationQueue.add('moderate', {
         videoId: video.id,
@@ -210,7 +231,6 @@ export class VideoService {
       console.error('[VideoService] Queue Error:', err.message);
     }
 
-    // Ensure UI sees the new balance after creation fee
     await walletService.notifyBalanceUpdate(authorId);
 
     return video;
@@ -221,8 +241,19 @@ export class VideoService {
       where: { id },
       include: {
         videos: {
-          orderBy: { createdAt: 'asc' },
-          include: { _count: { select: { votes: true, reviews: true } } },
+          orderBy: { episodeNumber: 'asc' },
+          select: {
+            id: true,
+            title: true,
+            url: true,
+            status: true,
+            isReleased: true,
+            collectedFunds: true,
+            votesRequired: true,
+            createdAt: true,
+            episodeNumber: true,
+            _count: { select: { votes: true, reviews: true } },
+          },
         },
         author: {
           select: { id: true, name: true, avatarUrl: true, reputation: true },
@@ -238,7 +269,18 @@ export class VideoService {
       where: { authorId },
       orderBy: { createdAt: 'desc' },
       include: {
-        videos: { orderBy: { createdAt: 'asc' } },
+        videos: {
+          orderBy: { episodeNumber: 'asc' },
+          select: {
+            id: true,
+            title: true,
+            url: true,
+            status: true,
+            isReleased: true,
+            episodeNumber: true,
+            createdAt: true,
+          },
+        },
       },
     });
   }

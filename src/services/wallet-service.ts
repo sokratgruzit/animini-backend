@@ -16,10 +16,6 @@ import {
 } from '../constants';
 
 export class WalletService {
-  /**
-   * SSE Helper: Push current balance and reputation.
-   * Now ensures reputation is sent as a Float.
-   */
   public async notifyBalanceUpdate(userId: number) {
     const user = await prisma.user.findUnique({
       where: { id: userId },
@@ -115,7 +111,6 @@ export class WalletService {
       return null;
 
     await prisma.$transaction(async (tx) => {
-      // 1. Update balance and reset activity timer
       await tx.user.update({
         where: { id: transaction.userId },
         data: {
@@ -124,7 +119,6 @@ export class WalletService {
         },
       });
 
-      // 2. Finalize the existing transaction record
       await tx.transaction.update({
         where: { id: transactionId },
         data: { status: TransactionStatus.COMPLETED },
@@ -154,7 +148,7 @@ export class WalletService {
     if (!transaction.externalId) return TransactionStatus.PENDING;
 
     const response = await fetch(
-      `https://api.yookassa.ru/v3/payments/${transaction.externalId}`,
+      `https://api.yookassa.ru{transaction.externalId}`,
       {
         headers: {
           Authorization:
@@ -165,8 +159,6 @@ export class WalletService {
         },
       }
     );
-
-    console.log(response);
 
     const data: any = await response.json();
     if (data.status === 'succeeded') {
@@ -252,7 +244,6 @@ export class WalletService {
           data: { totalEarnings: { increment: amount } },
         });
 
-        // --- REPUTATION MILESTONE LOGIC ---
         const oldMilestones = Math.floor(
           video.collectedFunds /
             REPUTATION_ECONOMY.AUTHOR.FUNDING_MILESTONE_STEP
@@ -263,7 +254,6 @@ export class WalletService {
         );
 
         if (newMilestones > oldMilestones) {
-          // FIXED: Passing 'tx' context to avoid deadlocks
           await reputationService.addReputation(
             video.authorId,
             REPUTATION_ECONOMY.AUTHOR.FUNDING_MILESTONE_GAIN,
@@ -297,14 +287,22 @@ export class WalletService {
       where: { id: videoId },
       include: {
         author: true,
+        series: {
+          include: {
+            _count: {
+              select: {
+                videos: { where: { isReleased: true } },
+              },
+            },
+          },
+        },
       },
     });
 
     if (!video) return;
 
-    const remainingPool = video.collectedFunds;
     const authorAmount = Math.floor(
-      remainingPool * VIDEO_ECONOMY.BASE_SHARES.AUTHOR
+      video.collectedFunds * VIDEO_ECONOMY.BASE_SHARES.AUTHOR
     );
 
     await tx.user.update({
@@ -326,6 +324,14 @@ export class WalletService {
       where: { id: videoId },
       data: { isReleased: true, status: VideoStatus.PUBLISHED },
     });
+
+    const currentReleased = video.series._count.videos + 1;
+    if (currentReleased >= video.series.expectedEpisodes) {
+      await tx.series.update({
+        where: { id: video.seriesId },
+        data: { isCompleted: true },
+      });
+    }
 
     await this.notifyBalanceUpdate(video.authorId);
 
