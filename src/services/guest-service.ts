@@ -94,15 +94,31 @@ export class GuestService {
             url: true,
             episodeNumber: true,
             createdAt: true,
-            reviews: true,
+            reviews: {
+              select: {
+                id: true,
+                content: true,
+                type: true,
+                votesRequired: true,
+                currentVotes: true,
+                cancelVotes: true,
+                isExecuted: true,
+                impactAmount: true,
+                createdAt: true,
+                critic: {
+                  select: {
+                    id: true,
+                    name: true,
+                    avatarUrl: true,
+                    bio: true,
+                  },
+                },
+              },
+            },
           },
         },
       },
     });
-
-    if (!series) {
-      throw new Error('Series not found or not yet completed');
-    }
 
     return series;
   }
