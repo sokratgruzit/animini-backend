@@ -1,25 +1,21 @@
 generator client {
   provider = "prisma-client-js"
 }
-
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
   directUrl = env("DIRECT_URL")
 }
-
 enum Role {
   USER
   AUTHOR
   CRITIC
 }
-
 enum TransactionStatus {
   PENDING
   COMPLETED
   FAILED
 }
-
 enum TransactionType {
   DEPOSIT
   WITHDRAW
@@ -29,18 +25,35 @@ enum TransactionType {
   PLATFORM_FEE
   VOTE_PAYMENT
 }
-
 enum VideoStatus {
   DRAFT
   MODERATION
   PUBLISHED
 }
-
 enum ReviewType {
   POSITIVE
   NEGATIVE
 }
-
+enum BadgeKey {
+  PRODUCER_BRONZE
+  PRODUCER_SILVER
+  PRODUCER_GOLD
+  INQUISITOR_BRONZE
+  INQUISITOR_SILVER
+  INQUISITOR_GOLD
+  ADVOCATE_BRONZE
+  ADVOCATE_SILVER
+  ADVOCATE_GOLD
+  SHOWRUNNER_BRONZE
+  SHOWRUNNER_SILVER
+  SHOWRUNNER_GOLD
+  HITMAKER_BRONZE
+  HITMAKER_SILVER
+  HITMAKER_GOLD
+  LEGEND_BRONZE
+  LEGEND_SILVER
+  LEGEND_GOLD
+}
 enum Genre {
   GAMES
   CYBERPUNK
@@ -60,164 +73,174 @@ enum Genre {
   COMEDY
   DYSTOPIAN
 }
-
 model SystemConfig {
-  id               String   @id @default("GLOBAL_PROTOCOL")
-  maxSeries        Int      @default(0)
-  maxEpisodes      Int      @default(0)
-  maxVideoSize     Int      @default(0)
-  updatedAt        DateTime @updatedAt
+  id String @id @default("GLOBAL_PROTOCOL")
+  maxSeries Int @default(0)
+  maxEpisodes Int @default(0)
+  maxVideoSize Int @default(0)
+  updatedAt DateTime @updatedAt
 }
-
 model EmailVerification {
-  id        String   @id @default(uuid())
-  token     String   @unique
-  user      User     @relation(fields: [userId], references: [id])
-  userId    Int
+  id String @id @default(uuid())
+  token String @unique
+  user User @relation(fields: [userId], references: [id])
+  userId Int
   expiresAt DateTime
   createdAt DateTime @default(now())
 }
-
 model User {
-  id                 Int                 @id @default(autoincrement())
-  email              String              @unique
-  name               String?
-  password           String
-  refreshToken       String?
-  emailVerified      Boolean             @default(false)
+  id Int @id @default(autoincrement())
+  email String @unique
+  name String?
+  password String
+  refreshToken String?
+  emailVerified Boolean @default(false)
   emailVerifications EmailVerification[]
-  isAdmin            Boolean             @default(false)
-  roles              Role[]              @default([USER])
-  avatarUrl          String?
-  bio                String?
-  settings           Json?               @default("{}")
-  balance            Int                 @default(0)
-  reputation         Float               @default(0)
-  lastActivityAt     DateTime            @default(now())
-  reputationLogs     ReputationLog[]
-  transactions       Transaction[]
-  series             Series[]            
-  videos             Video[]             
-  reviews            Review[]            
-  votes              Vote[]              
-  createdAt          DateTime            @default(now())
-  updatedAt          DateTime            @updatedAt
-
+  isAdmin Boolean @default(false)
+  roles Role[] @default([USER])
+  avatarUrl String?
+  bio String?
+  settings Json? @default("{}")
+  balance Int @default(0)
+  reputation Float @default(0)
+  lastActivityAt DateTime @default(now())
+  votesRequired Float @default(0)
+  currentVotes Float @default(0)
+  cancelVotes Float @default(0)
+  completedEpisodes Int @default(0)
+  totalFunding Float @default(0)
+  defendedReviews Int @default(0)
+  reputationLogs ReputationLog[]
+  transactions Transaction[]
+  series Series[]
+  videos Video[]
+  reviews Review[]
+  votes Vote[]
+  badges UserBadge[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
   @@index([lastActivityAt])
   @@index([reputation(sort: Desc)])
 }
-
-model ReputationLog {
-  id        String   @id @default(uuid())
-  amount    Float
-  reason    String
-  user      User     @relation(fields: [userId], references: [id])
-  userId    Int
-  reviewId  String?
-  videoId   String?
+model Badge {
+  id String @id @default(uuid())
+  key BadgeKey @unique
+  name String
+  description String?
+  type Role @default(USER)
+  level Int @default(1)
+  users UserBadge[]
+}
+model UserBadge {
+  id String @id @default(uuid())
+  userId Int
+  badgeId String
+  user User @relation(fields: [userId], references: [id])
+  badge Badge @relation(fields: [badgeId], references: [id])
   createdAt DateTime @default(now())
-
+  @@unique([userId, badgeId])
+  @@index([userId])
+}
+model ReputationLog {
+  id String @id @default(uuid())
+  amount Float
+  reason String
+  user User @relation(fields: [userId], references: [id])
+  userId Int
+  reviewId String?
+  videoId String?
+  createdAt DateTime @default(now())
   @@index([userId, createdAt(sort: Desc)])
 }
-
 model Series {
-  id               String      @id @default(uuid())
-  title            String
-  description      String?
-  coverUrl         String?     
-  genre            Genre       
-  expectedEpisodes Int         @default(1)
-  isCompleted      Boolean     @default(false)
-  totalEarnings    Int         @default(0)
-  author           User        @relation(fields: [authorId], references: [id])
-  authorId         Int
-  videos           Video[]     
-  createdAt        DateTime    @default(now())
-  updatedAt        DateTime    @updatedAt
-
+  id String @id @default(uuid())
+  title String
+  description String?
+  coverUrl String?
+  genre Genre
+  expectedEpisodes Int @default(1)
+  isCompleted Boolean @default(false)
+  totalEarnings Int @default(0)
+  author User @relation(fields: [authorId], references: [id])
+  authorId Int
+  videos Video[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
   @@index([authorId])
   @@index([genre])
   @@index([isCompleted])
 }
-
 model Video {
-  id             String      @id @default(uuid())
-  title          String
-  description    String?
-  url            String
-  episodeNumber  Int         @default(1)
-  status         VideoStatus @default(DRAFT)
-  aiReport       Json?       
-  transcript     String?     
-  moderatorNote  String?     
-  votesRequired  Int         @default(1000)
-  collectedFunds Int         @default(0)
-  isReleased     Boolean     @default(false)
-  series         Series      @relation(fields: [seriesId], references: [id])
-  seriesId       String
-  author         User        @relation(fields: [authorId], references: [id])
-  authorId       Int
-  reviews        Review[]
-  votes          Vote[]
-  transactions   Transaction[] 
-  createdAt      DateTime    @default(now())
-  updatedAt      DateTime    @updatedAt
-
+  id String @id @default(uuid())
+  title String
+  description String?
+  url String
+  episodeNumber Int @default(1)
+  status VideoStatus @default(DRAFT)
+  aiReport Json?
+  transcript String?
+  moderatorNote String?
+  votesRequired Int @default(1000)
+  collectedFunds Int @default(0)
+  isReleased Boolean @default(false)
+  series Series @relation(fields: [seriesId], references: [id])
+  seriesId String
+  author User @relation(fields: [authorId], references: [id])
+  authorId Int
+  reviews Review[]
+  votes Vote[]
+  transactions Transaction[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
   @@index([seriesId])
   @@index([status])
 }
-
 model Review {
-  id             String      @id @default(uuid())
-  content        String
-  type           ReviewType
-  votesRequired  Int         @default(50)    
-  currentVotes   Int         @default(0)
-  cancelVotes    Int         @default(0)
-  isExecuted     Boolean     @default(false) 
-  impactAmount   Int         @default(0)
-  critic         User        @relation(fields: [criticId], references: [id])
-  criticId       Int
-  video          Video       @relation(fields: [videoId], references: [id])
-  videoId        String
-  votes          Vote[]
-  transactions   Transaction[] 
-  createdAt      DateTime    @default(now())
-
+  id String @id @default(uuid())
+  content String
+  type ReviewType
+  votesRequired Int @default(50)
+  currentVotes Int @default(0)
+  cancelVotes Int @default(0)
+  isExecuted Boolean @default(false)
+  impactAmount Int @default(0)
+  critic User @relation(fields: [criticId], references: [id])
+  criticId Int
+  video Video @relation(fields: [videoId], references: [id])
+  videoId String
+  votes Vote[]
+  transactions Transaction[]
+  createdAt DateTime @default(now())
   @@index([videoId])
   @@index([criticId])
 }
-
 model Vote {
-  id         String   @id @default(uuid())
-  amount     Int      @default(1) 
-  isCancel   Boolean  @default(false)
-  user       User     @relation(fields: [userId], references: [id])
-  userId     Int
-  video      Video?   @relation(fields: [videoId], references: [id])
-  videoId    String?
-  reviewId   String?
-  review     Review?  @relation(fields: [reviewId], references: [id])
-  createdAt  DateTime @default(now())
-
+  id String @id @default(uuid())
+  amount Int @default(1)
+  isCancel Boolean @default(false)
+  user User @relation(fields: [userId], references: [id])
+  userId Int
+  video Video? @relation(fields: [videoId], references: [id])
+  videoId String?
+  reviewId String?
+  review Review? @relation(fields: [reviewId], references: [id])
+  createdAt DateTime @default(now())
   @@index([userId])
   @@index([videoId])
   @@index([reviewId])
 }
-
 model Transaction {
-  id         String            @id @default(uuid())
-  externalId String?           @unique
-  amount     Int
-  type       TransactionType
-  status     TransactionStatus @default(PENDING)
-  user       User              @relation(fields: [userId], references: [id])
-  userId     Int
-  videoId    String?
-  video      Video?            @relation(fields: [videoId], references: [id])
-  reviewId   String?
-  review     Review?           @relation(fields: [reviewId], references: [id])
-  createdAt  DateTime          @default(now())
-
+  id String @id @default(uuid())
+  externalId String? @unique
+  amount Int
+  type TransactionType
+  status TransactionStatus @default(PENDING)
+  user User @relation(fields: [userId], references: [id])
+  userId Int
+  videoId String?
+  video Video? @relation(fields: [videoId], references: [id])
+  reviewId String?
+  review Review? @relation(fields: [reviewId], references: [id])
+  createdAt DateTime @default(now())
   @@index([userId, createdAt(sort: Desc)])
 }

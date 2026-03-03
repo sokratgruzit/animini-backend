@@ -153,7 +153,10 @@ export class VideoService {
   }
 
   public async createVideo(authorId: number, data: CreateVideoInput) {
-    const fee = VIDEO_ECONOMY.CREATION_FEE || 500;
+    const selectedTier =
+      VIDEO_ECONOMY.TIERS[data.tierIndex] || VIDEO_ECONOMY.TIERS[0];
+    const fee = selectedTier.fee;
+    const threshold = selectedTier.threshold;
 
     await transactionService.execute(
       authorId,
@@ -212,7 +215,7 @@ export class VideoService {
             seriesId: data.seriesId,
             authorId,
             status: VideoStatus.DRAFT,
-            votesRequired: VIDEO_ECONOMY.DEFAULT_VIDEO_THRESHOLD,
+            votesRequired: threshold,
             collectedFunds: 0,
             isReleased: false,
           },

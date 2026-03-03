@@ -1,5 +1,22 @@
 import { Request } from 'express';
-import { Role } from '@prisma/client';
+import { Role, BadgeKey } from '@prisma/client';
+
+export interface BadgeType {
+  id: string;
+  key: BadgeKey;
+  name: string;
+  description?: string | null;
+  type: Role;
+  level: number;
+}
+
+export interface UserBadgeType {
+  id: string;
+  userId: number;
+  badgeId: string;
+  badge: BadgeType;
+  createdAt: Date;
+}
 
 export interface UserType {
   id: number;
@@ -15,6 +32,11 @@ export interface UserType {
   settings: any;
   balance: number;
   reputation: number;
+  votesRequired: number;
+  currentVotes: number;
+  cancelVotes: number;
+  badges: UserBadgeType[];
+
   createdAt: Date;
   updatedAt: Date;
 }

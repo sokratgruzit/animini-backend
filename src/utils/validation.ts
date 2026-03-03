@@ -54,6 +54,11 @@ export const createVideoSchema = z.object({
   title: z.string().min(3, 'Title must be at least 3 characters').max(100),
   description: z.string().max(500).optional(),
   url: z.url(),
+  tierIndex: z
+    .number()
+    .int()
+    .min(0, 'Tier index must be min 0')
+    .max(2, 'Tier index must be max 2'),
   episodeNumber: z.number().int().min(1, 'Episode number must be at least 1'),
   seriesId: z.uuid('Series selection is required'),
 });

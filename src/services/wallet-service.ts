@@ -9,10 +9,12 @@ import { transactionService } from './transaction-service';
 import { reputationService } from './reputation-service';
 import { calculateFiatAmount } from '../utils';
 import { eventService } from './event-service';
+import { badgeService } from './badge-service';
 import {
   PAYMENT_CURRENCY,
   VIDEO_ECONOMY,
   REPUTATION_ECONOMY,
+  BADGE_ECONOMY,
 } from '../constants';
 
 export class WalletService {
@@ -105,28 +107,61 @@ export class WalletService {
   public async completeDeposit(transactionId: string) {
     const transaction = await prisma.transaction.findUnique({
       where: { id: transactionId },
+      include: {
+        user: {
+          include: {
+            badges: { include: { badge: { select: { key: true } } } },
+          },
+        },
+      },
     });
 
     if (!transaction || transaction.status !== TransactionStatus.PENDING)
       return null;
 
+    // --- PRODUCER BONUS CALCULATION ---
+    let finalAmount = transaction.amount;
+    const userBadgeKeys = transaction.user.badges.map((ub) => ub.badge.key);
+
+    if (userBadgeKeys.includes('PRODUCER_GOLD')) {
+      finalAmount += Math.floor(
+        transaction.amount * BADGE_ECONOMY.PRODUCER.GOLD.depositBonus
+      );
+    } else if (userBadgeKeys.includes('PRODUCER_SILVER')) {
+      finalAmount += Math.floor(
+        transaction.amount * BADGE_ECONOMY.PRODUCER.SILVER.depositBonus
+      );
+    } else if (userBadgeKeys.includes('PRODUCER_BRONZE')) {
+      finalAmount += Math.floor(
+        transaction.amount * BADGE_ECONOMY.PRODUCER.BRONZE.depositBonus
+      );
+    }
+    // ----------------------------------
+
     await prisma.$transaction(async (tx) => {
       await tx.user.update({
         where: { id: transaction.userId },
         data: {
-          balance: { increment: transaction.amount },
+          balance: { increment: finalAmount },
           lastActivityAt: new Date(),
         },
       });
 
       await tx.transaction.update({
         where: { id: transactionId },
-        data: { status: TransactionStatus.COMPLETED },
+        data: {
+          status: TransactionStatus.COMPLETED,
+          amount: finalAmount, // Sync record with actual credited amount
+        },
       });
     });
 
+    const bonus = finalAmount - transaction.amount;
     eventService.emitToUser(transaction.userId, 'TRANSACTION_SUCCESS', {
-      message: 'Your payment was processed successfully!',
+      message:
+        bonus > 0
+          ? `Payment processed! Bonus included: +${bonus} coins.`
+          : 'Your payment was processed successfully!',
     });
 
     return await this.getUserBalance(transaction.userId);
@@ -219,10 +254,23 @@ export class WalletService {
           tx
         );
 
+        await badgeService.incrementStats(
+          userId,
+          { votesRequired: amount },
+          tx
+        );
+
         const video = await tx.video.findUnique({
           where: { id: videoId },
           include: { series: true },
         });
+
+        if (video)
+          await badgeService.incrementStats(
+            video.authorId,
+            { totalFunding: amount },
+            tx
+          );
 
         if (
           !video ||
@@ -286,7 +334,15 @@ export class WalletService {
     const video = await tx.video.findUnique({
       where: { id: videoId },
       include: {
-        author: true,
+        author: {
+          include: {
+            badges: {
+              include: {
+                badge: { select: { key: true } },
+              },
+            },
+          },
+        },
         series: {
           include: {
             _count: {
@@ -301,9 +357,19 @@ export class WalletService {
 
     if (!video) return;
 
-    const authorAmount = Math.floor(
-      video.collectedFunds * VIDEO_ECONOMY.BASE_SHARES.AUTHOR
-    );
+    const authorBadgeKeys = video.author.badges.map((ub: any) => ub.badge.key);
+    let feeDiscount = 0;
+
+    if (authorBadgeKeys.includes('HITMAKER_GOLD')) {
+      feeDiscount = BADGE_ECONOMY.HITMAKER.GOLD.platformFeeDiscount;
+    } else if (authorBadgeKeys.includes('HITMAKER_SILVER')) {
+      feeDiscount = BADGE_ECONOMY.HITMAKER.SILVER.platformFeeDiscount;
+    } else if (authorBadgeKeys.includes('HITMAKER_BRONZE')) {
+      feeDiscount = BADGE_ECONOMY.HITMAKER.BRONZE.platformFeeDiscount;
+    }
+
+    const authorShare = VIDEO_ECONOMY.BASE_SHARES.AUTHOR + feeDiscount;
+    const authorAmount = Math.floor(video.collectedFunds * authorShare);
 
     await tx.user.update({
       where: { id: video.authorId },
@@ -334,6 +400,12 @@ export class WalletService {
     }
 
     await this.notifyBalanceUpdate(video.authorId);
+
+    await badgeService.incrementStats(
+      video.authorId,
+      { completedEpisodes: 1 },
+      tx
+    );
 
     eventService.emitToUser(video.authorId, 'AUTHOR_PAYOUT_RECEIVED', {
       amount: authorAmount,

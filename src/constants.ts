@@ -6,7 +6,7 @@ export const PASSWORD_VALIDATION_REGEX =
 /**
  * Platform's internal exchange rate: RUB per 1 Coin
  */
-export const EXCHANGE_RATE_RUB_PER_COIN = 10;
+export const EXCHANGE_RATE_RUB_PER_COIN = 1;
 
 /**
  * Currency code required by the payment provider (YooKassa)
@@ -39,39 +39,66 @@ export const VIDEO_ECONOMY = {
   /**
    * Global thresholds and fees
    */
-  DEFAULT_VIDEO_THRESHOLD: 1000,
+  TIERS: [
+    { id: 0, threshold: 10000, fee: 500 },
+    { id: 1, threshold: 30000, fee: 1500 },
+    { id: 2, threshold: 50000, fee: 2500 },
+  ],
   INITIAL_FUNDS: 0,
   REVIEW_CREATION_FEE: 200,
   REVIEW_VOTES_TO_EXECUTE: 50,
   REVIEW_VOTES_TO_CANCEL: 30,
-  CREATION_FEE: 500, // Fee for author to create a series
 };
 
 export const REPUTATION_ECONOMY = {
   CRITIC: {
-    EXECUTION_SUCCESS_GAIN: 2, // Rep gain for successful attack/boost
-    CANCELLATION_PENALTY: 5, // Rep loss if review is deleted by community
+    EXECUTION_SUCCESS_GAIN: 2,
+    CANCELLATION_PENALTY: 5,
   },
   AUTHOR: {
-    FUNDING_MILESTONE_STEP: 100, // Every 100 coins collected
-    FUNDING_MILESTONE_GAIN: 1, // Rep gain per step reached
-    POSITIVE_REVIEW_REWARD: 3, // Rep gain from a confirmed positive review
-    NEGATIVE_REVIEW_PENALTY: 2, // Rep loss from a confirmed negative review
-
-    // --- ADMIN PROTOCOL ALIGNMENT ---
-    TERMINATION_PENALTY: 100, // Matches AdminService expectation
-    MODERATION_PASSED_GAIN: 10, // Matches AdminService expectation
+    FUNDING_MILESTONE_STEP: 100,
+    FUNDING_MILESTONE_GAIN: 1,
+    POSITIVE_REVIEW_REWARD: 3,
+    NEGATIVE_REVIEW_PENALTY: 2,
+    TERMINATION_PENALTY: 100,
+    MODERATION_PASSED_GAIN: 10,
   },
-  /**
-   * Growth control: Higher reputation = slower further growth
-   * Formula: gain / (1 + current_reputation * SOFT_CAP_MODIFIER)
-   */
   SOFT_CAP_MODIFIER: 0.05,
-  /**
-   * Inactivity decay logic
-   */
   DECAY: {
     INTERVAL_DAYS: 3,
-    PERCENT: 0.01, // -1% of current reputation
+    PERCENT: 0.01,
+  },
+};
+
+export const BADGE_ECONOMY = {
+  PRODUCER: {
+    BRONZE: { threshold: 1000, depositBonus: 0.01 },
+    SILVER: { threshold: 5000, depositBonus: 0.03 },
+    GOLD: { threshold: 20000, depositBonus: 0.07 },
+  },
+  INQUISITOR: {
+    BRONZE: { threshold: 10, votePower: 1.02 },
+    SILVER: { threshold: 50, votePower: 1.05 },
+    GOLD: { threshold: 200, votePower: 1.1 },
+  },
+  ADVOCATE: {
+    BRONZE: { threshold: 10, votePower: 1.02 },
+    SILVER: { threshold: 50, votePower: 1.05 },
+    GOLD: { threshold: 200, votePower: 1.1 },
+  },
+  SHOWRUNNER: {
+    BRONZE: { threshold: 5, repMultiplier: 1.02 },
+    SILVER: { threshold: 20, repMultiplier: 1.05 },
+    GOLD: { threshold: 50, repMultiplier: 1.1 },
+  },
+  HITMAKER: {
+    BRONZE: { threshold: 10000, platformFeeDiscount: 0.01 },
+    SILVER: { threshold: 100000, platformFeeDiscount: 0.03 },
+    GOLD: { threshold: 500000, platformFeeDiscount: 0.05 },
+  },
+  LEGEND: {
+    BRONZE: { threshold: 10, resistanceBonus: 0.02 },
+    SILVER: { threshold: 50, resistanceBonus: 0.05 },
+    GOLD: { threshold: 150, resistanceBonus: 0.1 },
   },
 };

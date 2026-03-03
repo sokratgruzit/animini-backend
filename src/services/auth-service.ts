@@ -22,21 +22,12 @@ export class AuthService {
   ): Promise<Omit<UserType, 'password' | 'refreshToken'> | null> {
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        emailVerified: true,
-        isAdmin: true,
-        roles: true,
-        avatarUrl: true,
-        bio: true,
-        settings: true,
-        balance: true,
-        reputation: true,
-        lastActivityAt: true,
-        createdAt: true,
-        updatedAt: true,
+      include: {
+        badges: {
+          include: {
+            badge: true,
+          },
+        },
       },
     });
 
@@ -45,18 +36,6 @@ export class AuthService {
     const protocol = await prisma.systemConfig.findUnique({
       where: { id: 'GLOBAL_PROTOCOL' },
     });
-
-    const enrichedUser = {
-      ...user,
-      settings: {
-        ...(user.settings as any),
-        protocol: {
-          maxSeries: protocol?.maxSeries ?? 0,
-          maxEpisodes: protocol?.maxEpisodes ?? 0,
-          maxVideoSize: protocol?.maxVideoSize ?? 0,
-        },
-      },
-    };
 
     const SIX_HOURS = 6 * 60 * 60 * 1000;
     const now = new Date().getTime();
@@ -75,13 +54,9 @@ export class AuthService {
         );
     }
 
-    return enrichedUser as any;
+    return this.mapToSafeUser(user, protocol);
   }
 
-  /**
-   * PUBLIC PROFILE: Safe data for social discovery.
-   * No balance, no email, no tokens.
-   */
   public async getPublicProfile(userId: number) {
     const user = await prisma.user.findUnique({
       where: { id: userId },
@@ -93,6 +68,11 @@ export class AuthService {
         reputation: true,
         roles: true,
         createdAt: true,
+        badges: {
+          include: {
+            badge: true,
+          },
+        },
         _count: {
           select: {
             videos: true,
@@ -124,6 +104,13 @@ export class AuthService {
         settings: {},
         balance: 0,
         reputation: 0,
+      },
+      include: {
+        badges: {
+          include: {
+            badge: true,
+          },
+        },
       },
     });
 
@@ -157,7 +144,17 @@ export class AuthService {
   }
 
   public async login(data: LoginInput): Promise<AuthResult> {
-    const user = await prisma.user.findUnique({ where: { email: data.email } });
+    const user = await prisma.user.findUnique({
+      where: { email: data.email },
+      include: {
+        badges: {
+          include: {
+            badge: true,
+          },
+        },
+      },
+    });
+
     const protocol = await prisma.systemConfig.findUnique({
       where: { id: 'GLOBAL_PROTOCOL' },
     });
@@ -188,6 +185,13 @@ export class AuthService {
     };
     const user = await prisma.user.findUnique({
       where: { id: payload.userId },
+      include: {
+        badges: {
+          include: {
+            badge: true,
+          },
+        },
+      },
     });
     const protocol = await prisma.systemConfig.findUnique({
       where: { id: 'GLOBAL_PROTOCOL' },
@@ -249,7 +253,6 @@ export class AuthService {
     if (Object.keys(safeData).length === 0)
       throw new Error('No valid fields provided');
 
-    // 1. ROTATION LOGIC: Clean up old avatar if a new one is provided
     if (safeData.avatarUrl) {
       try {
         const currentUser = await prisma.user.findUnique({
@@ -257,7 +260,6 @@ export class AuthService {
           select: { avatarUrl: true },
         });
 
-        // Delete from Supabase only if the path has actually changed
         if (
           currentUser?.avatarUrl &&
           currentUser.avatarUrl !== safeData.avatarUrl
@@ -265,17 +267,15 @@ export class AuthService {
           await storageService.deleteFile(currentUser.avatarUrl);
         }
       } catch (err) {
-        // Log but don't block the profile update
         console.error('[AuthService] Avatar rotation failed:', err);
       }
     }
 
-    // 2. DB UPDATE
     const updated = await prisma.user.update({
       where: { id: userId },
       data: {
         ...safeData,
-        lastActivityAt: new Date(), // Sync activity on profile changes
+        lastActivityAt: new Date(),
       },
     });
 
@@ -329,7 +329,16 @@ export class AuthService {
 
   public async addRole(userId: number, targetRole: Role) {
     return await prisma.$transaction(async (tx) => {
-      const user = await tx.user.findUnique({ where: { id: userId } });
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+        include: {
+          badges: {
+            include: {
+              badge: true,
+            },
+          },
+        },
+      });
 
       if (!user) throw new Error('User not found');
       if (user.roles.includes(targetRole))
@@ -377,6 +386,10 @@ export class AuthService {
       },
       balance: user.balance,
       reputation: user.reputation,
+      votesRequired: user.votesRequired ?? 0,
+      currentVotes: user.currentVotes ?? 0,
+      cancelVotes: user.cancelVotes ?? 0,
+      badges: user.badges || [],
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
     };
