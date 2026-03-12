@@ -40,7 +40,6 @@ RUN cp -r src/prompts dist/prompts || mkdir -p dist/prompts && cp src/prompts/* 
 
 # CMD npx prisma migrate deploy && if [ "$IS_WORKER" = "true" ]; then node dist/workers/moderation.js; else node dist/server.js; fi
 
-CMD npx prisma migrate reset --force && \
-    npx prisma migrate deploy && \
+CMD npx prisma db push --force-reset && \
     npx ts-node prisma/seed.ts && \
-    (if [ "$IS_WORKER" = "true" ]; then node dist/workers/moderation.js; else node dist/server.js; fi)
+    if [ "$IS_WORKER" = "true" ]; then node dist/workers/moderation.js; else node dist/server.js; fi
