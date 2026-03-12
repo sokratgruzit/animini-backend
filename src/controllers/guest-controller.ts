@@ -67,3 +67,20 @@ export const getCompletedSeriesDetails = async (
     });
   }
 };
+
+export const getSystemConfig = async (req: Request, res: Response) => {
+  try {
+    const config = await guestService.getFullSystemConfig();
+
+    return res.json({
+      success: true,
+      data: config,
+    });
+  } catch (e: any) {
+    loggerService.error(
+      { e, route: 'getSystemConfig' },
+      'Failed to fetch system config'
+    );
+    return res.status(500).json({ success: false, message: 'Server error' });
+  }
+};

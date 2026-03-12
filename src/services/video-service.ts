@@ -1,6 +1,7 @@
 import { prisma } from '../client';
 import { VideoStatus, TransactionType, Prisma, Genre } from '@prisma/client';
-import { VIDEO_ECONOMY } from '../constants';
+import { VideoEconomyConfig } from '../types/config';
+import { adminService } from './admin-service';
 import { eventService } from './event-service';
 import { transactionService } from './transaction-service';
 import { walletService } from './wallet-service';
@@ -153,8 +154,10 @@ export class VideoService {
   }
 
   public async createVideo(authorId: number, data: CreateVideoInput) {
+    const config = await adminService.getGlobalConfig();
+    const videoEconomy = config.videoEconomy as unknown as VideoEconomyConfig;
     const selectedTier =
-      VIDEO_ECONOMY.TIERS[data.tierIndex] || VIDEO_ECONOMY.TIERS[0];
+      videoEconomy.TIERS[data.tierIndex] || videoEconomy.TIERS[0];
     const fee = selectedTier.fee;
     const threshold = selectedTier.threshold;
 

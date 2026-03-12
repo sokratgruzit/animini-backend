@@ -53,6 +53,21 @@ enum BadgeKey {
   LEGEND_BRONZE
   LEGEND_SILVER
   LEGEND_GOLD
+  CENSOR_BRONZE
+  CENSOR_SILVER
+  CENSOR_GOLD
+  PATRON_BRONZE
+  PATRON_SILVER
+  PATRON_GOLD
+  REAPER_BRONZE
+  REAPER_SILVER
+  REAPER_GOLD
+  ARCHITECT_GENESIS
+  BETA_TESTER_GENESIS
+  PIONEER_GENESIS
+  CRITIC_ZERO_GENESIS
+  VANGUARD_GENESIS
+  FOUNDER_VOTE_GENESIS
 }
 enum Genre {
   GAMES
@@ -78,6 +93,9 @@ model SystemConfig {
   maxSeries Int @default(0)
   maxEpisodes Int @default(0)
   maxVideoSize Int @default(0)
+  videoEconomy      Json @default("{}")
+  reputationEconomy Json @default("{}")
+  badgeEconomy      Json @default("{}")
   updatedAt DateTime @updatedAt
 }
 model EmailVerification {
@@ -89,36 +107,39 @@ model EmailVerification {
   createdAt DateTime @default(now())
 }
 model User {
-  id Int @id @default(autoincrement())
-  email String @unique
-  name String?
-  password String
-  refreshToken String?
-  emailVerified Boolean @default(false)
+  id                 Int                 @id @default(autoincrement())
+  email              String              @unique
+  name               String?
+  password           String
+  refreshToken       String?
+  emailVerified      Boolean             @default(false)
   emailVerifications EmailVerification[]
-  isAdmin Boolean @default(false)
-  roles Role[] @default([USER])
-  avatarUrl String?
-  bio String?
-  settings Json? @default("{}")
-  balance Int @default(0)
-  reputation Float @default(0)
-  lastActivityAt DateTime @default(now())
-  votesRequired Float @default(0)
-  currentVotes Float @default(0)
-  cancelVotes Float @default(0)
-  completedEpisodes Int @default(0)
-  totalFunding Float @default(0)
-  defendedReviews Int @default(0)
-  reputationLogs ReputationLog[]
-  transactions Transaction[]
-  series Series[]
-  videos Video[]
-  reviews Review[]
-  votes Vote[]
-  badges UserBadge[]
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  isAdmin            Boolean             @default(false)
+  roles              Role[]              @default([USER])
+  avatarUrl          String?
+  bio                String?
+  settings           Json?               @default("{}")
+  balance            Int                 @default(0)
+  reputation         Float               @default(0)
+  lastActivityAt     DateTime            @default(now())
+  votesRequired      Float               @default(0)
+  currentVotes       Float               @default(0)
+  cancelVotes        Float               @default(0)
+  completedEpisodes  Int                 @default(0)
+  totalFunding       Float               @default(0)
+  defendedReviews    Int                 @default(0)
+  confirmedCensorships Int               @default(0)
+  successfulPatronages Int               @default(0)
+  duelVictories        Int               @default(0)
+  reputationLogs     ReputationLog[]
+  transactions       Transaction[]
+  series             Series[]
+  videos             Video[]
+  reviews            Review[]
+  votes              Vote[]
+  badges             UserBadge[]
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
   @@index([lastActivityAt])
   @@index([reputation(sort: Desc)])
 }

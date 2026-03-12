@@ -10,12 +10,13 @@ import { reputationService } from './reputation-service';
 import { calculateFiatAmount } from '../utils';
 import { eventService } from './event-service';
 import { badgeService } from './badge-service';
+import { adminService } from './admin-service';
 import {
-  PAYMENT_CURRENCY,
-  VIDEO_ECONOMY,
-  REPUTATION_ECONOMY,
-  BADGE_ECONOMY,
-} from '../constants';
+  BadgeEconomyConfig,
+  ReputationEconomyConfig,
+  VideoEconomyConfig,
+} from '../types/config';
+import { PAYMENT_CURRENCY } from '../constants';
 
 export class WalletService {
   public async notifyBalanceUpdate(userId: number) {
@@ -105,6 +106,9 @@ export class WalletService {
   }
 
   public async completeDeposit(transactionId: string) {
+    const config = await adminService.getGlobalConfig();
+    const badgeEconomy = config.badgeEconomy as unknown as BadgeEconomyConfig;
+
     const transaction = await prisma.transaction.findUnique({
       where: { id: transactionId },
       include: {
@@ -119,24 +123,30 @@ export class WalletService {
     if (!transaction || transaction.status !== TransactionStatus.PENDING)
       return null;
 
-    // --- PRODUCER BONUS CALCULATION ---
-    let finalAmount = transaction.amount;
     const userBadgeKeys = transaction.user.badges.map((ub) => ub.badge.key);
 
+    // --- CALCULATION OF ALL DEPOSIT BONUSES ---
+    let totalBonusMultiplier = 0;
+
+    // 1. Classic PRODUCER Tiers
     if (userBadgeKeys.includes('PRODUCER_GOLD')) {
-      finalAmount += Math.floor(
-        transaction.amount * BADGE_ECONOMY.PRODUCER.GOLD.depositBonus
-      );
+      totalBonusMultiplier += badgeEconomy.PRODUCER.GOLD.depositBonus ?? 0;
     } else if (userBadgeKeys.includes('PRODUCER_SILVER')) {
-      finalAmount += Math.floor(
-        transaction.amount * BADGE_ECONOMY.PRODUCER.SILVER.depositBonus
-      );
+      totalBonusMultiplier += badgeEconomy.PRODUCER.SILVER.depositBonus ?? 0;
     } else if (userBadgeKeys.includes('PRODUCER_BRONZE')) {
-      finalAmount += Math.floor(
-        transaction.amount * BADGE_ECONOMY.PRODUCER.BRONZE.depositBonus
-      );
+      totalBonusMultiplier += badgeEconomy.PRODUCER.BRONZE.depositBonus ?? 0;
     }
-    // ----------------------------------
+
+    // 2. GENESIS BETA_TESTER Bonus
+    if (userBadgeKeys.includes('BETA_TESTER_GENESIS')) {
+      totalBonusMultiplier +=
+        badgeEconomy.BETA_TESTER.GENESIS.depositBonus ?? 0;
+    }
+
+    const finalAmount =
+      transaction.amount +
+      Math.floor(transaction.amount * totalBonusMultiplier);
+    // ------------------------------------------
 
     await prisma.$transaction(async (tx) => {
       await tx.user.update({
@@ -151,9 +161,43 @@ export class WalletService {
         where: { id: transactionId },
         data: {
           status: TransactionStatus.COMPLETED,
-          amount: finalAmount, // Sync record with actual credited amount
+          amount: finalAmount,
         },
       });
+
+      // --- ASSIGNING GENESIS BADGES BASED ON CONFIG THRESHOLDS ---
+
+      if (!userBadgeKeys.includes('BETA_TESTER_GENESIS')) {
+        await badgeService.assignGenesisBadge(
+          transaction.userId,
+          'BETA_TESTER_GENESIS',
+          tx
+        );
+      }
+
+      const vanguardThreshold = badgeEconomy.VANGUARD.GENESIS.threshold;
+      if (
+        transaction.amount >= vanguardThreshold &&
+        !userBadgeKeys.includes('VANGUARD_GENESIS')
+      ) {
+        await badgeService.assignGenesisBadge(
+          transaction.userId,
+          'VANGUARD_GENESIS',
+          tx
+        );
+      }
+
+      const pioneerLimit = badgeEconomy.PIONEER.GENESIS.threshold;
+      if (
+        transaction.userId <= pioneerLimit &&
+        !userBadgeKeys.includes('PIONEER_GENESIS')
+      ) {
+        await badgeService.assignGenesisBadge(
+          transaction.userId,
+          'PIONEER_GENESIS',
+          tx
+        );
+      }
     });
 
     const bonus = finalAmount - transaction.amount;
@@ -244,6 +288,10 @@ export class WalletService {
     videoId: string,
     amount: number
   ) {
+    const config = await adminService.getGlobalConfig();
+    const reputationEconomy =
+      config.reputationEconomy as unknown as ReputationEconomyConfig;
+
     const updatedVideoResult = await prisma.$transaction(
       async (tx) => {
         await transactionService.execute(
@@ -293,18 +341,17 @@ export class WalletService {
         });
 
         const oldMilestones = Math.floor(
-          video.collectedFunds /
-            REPUTATION_ECONOMY.AUTHOR.FUNDING_MILESTONE_STEP
+          video.collectedFunds / reputationEconomy.AUTHOR.FUNDING_MILESTONE_STEP
         );
         const newMilestones = Math.floor(
           updatedVideo.collectedFunds /
-            REPUTATION_ECONOMY.AUTHOR.FUNDING_MILESTONE_STEP
+            reputationEconomy.AUTHOR.FUNDING_MILESTONE_STEP
         );
 
         if (newMilestones > oldMilestones) {
           await reputationService.addReputation(
             video.authorId,
-            REPUTATION_ECONOMY.AUTHOR.FUNDING_MILESTONE_GAIN,
+            reputationEconomy.AUTHOR.FUNDING_MILESTONE_GAIN,
             `Funding Milestone reached: ${newMilestones * 100} coins`,
             { videoId: video.id },
             tx
@@ -331,6 +378,10 @@ export class WalletService {
   }
 
   private async finalizeVideoPool(videoId: string, tx: any) {
+    const config = await adminService.getGlobalConfig();
+    const videoEconomy = config.videoEconomy as unknown as VideoEconomyConfig;
+    const badgeEconomy = config.badgeEconomy as unknown as BadgeEconomyConfig;
+
     const video = await tx.video.findUnique({
       where: { id: videoId },
       include: {
@@ -361,14 +412,14 @@ export class WalletService {
     let feeDiscount = 0;
 
     if (authorBadgeKeys.includes('HITMAKER_GOLD')) {
-      feeDiscount = BADGE_ECONOMY.HITMAKER.GOLD.platformFeeDiscount;
+      feeDiscount = badgeEconomy.HITMAKER.GOLD.platformFeeDiscount ?? 0;
     } else if (authorBadgeKeys.includes('HITMAKER_SILVER')) {
-      feeDiscount = BADGE_ECONOMY.HITMAKER.SILVER.platformFeeDiscount;
+      feeDiscount = badgeEconomy.HITMAKER.SILVER.platformFeeDiscount ?? 0;
     } else if (authorBadgeKeys.includes('HITMAKER_BRONZE')) {
-      feeDiscount = BADGE_ECONOMY.HITMAKER.BRONZE.platformFeeDiscount;
+      feeDiscount = badgeEconomy.HITMAKER.BRONZE.platformFeeDiscount ?? 0;
     }
 
-    const authorShare = VIDEO_ECONOMY.BASE_SHARES.AUTHOR + feeDiscount;
+    const authorShare = videoEconomy.BASE_SHARES.AUTHOR + feeDiscount;
     const authorAmount = Math.floor(video.collectedFunds * authorShare);
 
     await tx.user.update({

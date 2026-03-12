@@ -2,20 +2,15 @@ import { prisma } from '../client';
 import { Prisma } from '@prisma/client';
 import { REPUTATION_ECONOMY } from '../constants';
 import { eventService } from './event-service';
+import { adminService } from './admin-service';
+import { BadgeEconomyConfig } from '../types/config';
 
 export class ReputationService {
-  /**
-   * Internal formula for Soft Cap (diminishing returns).
-   * result = gain / (1 + currentReputation * modifier)
-   */
   private calculateWeightedGain(currentRep: number, rawGain: number): number {
     const modifier = REPUTATION_ECONOMY.SOFT_CAP_MODIFIER;
     return rawGain / (1 + currentRep * modifier);
   }
 
-  /**
-   * Fetch reputation history for a specific user with Pagination.
-   */
   public async getUserLogs(
     userId: number,
     page: number = 1,
@@ -43,24 +38,58 @@ export class ReputationService {
     };
   }
 
-  /**
-   * Main method to update user reputation with audit log.
-   * Supports external transaction client to prevent deadlocks.
-   */
   public async addReputation(
     userId: number,
     rawAmount: number,
     reason: string,
     context: { videoId?: string; reviewId?: string } = {},
-    txClient?: Prisma.TransactionClient // Added support for external transaction
+    txClient?: Prisma.TransactionClient
   ) {
     const atomicWork = async (tx: Prisma.TransactionClient) => {
+      const config = await adminService.getGlobalConfig();
+      const badgeEconomy = config.badgeEconomy as unknown as BadgeEconomyConfig;
+
       const user = await tx.user.findUnique({
         where: { id: userId },
-        select: { id: true, reputation: true },
+        select: {
+          id: true,
+          reputation: true,
+          badges: { include: { badge: { select: { key: true } } } },
+        },
       });
 
       if (!user) throw new Error('User not found for reputation update');
+
+      const badgeKeys = user.badges.map((ub) => ub.badge.key);
+      let totalMultiplier = 1.0;
+
+      if (badgeKeys.includes('SHOWRUNNER_GOLD')) {
+        totalMultiplier +=
+          (badgeEconomy.SHOWRUNNER.GOLD.repMultiplier ?? 1.0) - 1;
+      } else if (badgeKeys.includes('SHOWRUNNER_SILVER')) {
+        totalMultiplier +=
+          (badgeEconomy.SHOWRUNNER.SILVER.repMultiplier ?? 1.0) - 1;
+      } else if (badgeKeys.includes('SHOWRUNNER_BRONZE')) {
+        totalMultiplier +=
+          (badgeEconomy.SHOWRUNNER.BRONZE.repMultiplier ?? 1.0) - 1;
+      }
+
+      if (badgeKeys.includes('PATRON_GOLD')) {
+        totalMultiplier += (badgeEconomy.PATRON.GOLD.repMultiplier ?? 1.0) - 1;
+      } else if (badgeKeys.includes('PATRON_SILVER')) {
+        totalMultiplier +=
+          (badgeEconomy.PATRON.SILVER.repMultiplier ?? 1.0) - 1;
+      } else if (badgeKeys.includes('PATRON_BRONZE')) {
+        totalMultiplier +=
+          (badgeEconomy.PATRON.BRONZE.repMultiplier ?? 1.0) - 1;
+      }
+
+      if (badgeKeys.includes('PIONEER_GENESIS')) {
+        totalMultiplier +=
+          (badgeEconomy.PIONEER.GENESIS.repMultiplier ?? 1.0) - 1;
+      }
+
+      const finalRawAmount = rawAmount * totalMultiplier;
 
       eventService.emitToUser(userId, 'REPUTATION_SUCCESS', {
         message: `Reputation emitted.`,
@@ -68,10 +97,9 @@ export class ReputationService {
 
       const weightedAmount = this.calculateWeightedGain(
         user.reputation,
-        rawAmount
+        finalRawAmount
       );
 
-      // 1. Update user reputation and activity
       const updatedUser = await tx.user.update({
         where: { id: userId },
         data: {
@@ -80,7 +108,6 @@ export class ReputationService {
         },
       });
 
-      // 2. Create audit trail
       await tx.reputationLog.create({
         data: {
           userId,
@@ -94,7 +121,6 @@ export class ReputationService {
       return updatedUser;
     };
 
-    // Use provided transaction or start a new one
     if (txClient) {
       return await atomicWork(txClient);
     }
@@ -102,16 +128,12 @@ export class ReputationService {
     return await prisma.$transaction(atomicWork);
   }
 
-  /**
-   * Applies reputation penalties.
-   * Supports external transaction client.
-   */
   public async applyPenalty(
     userId: number,
     amount: number,
     reason: string,
     context: { videoId?: string; reviewId?: string } = {},
-    txClient?: Prisma.TransactionClient // Added support for external transaction
+    txClient?: Prisma.TransactionClient
   ) {
     const atomicWork = async (tx: Prisma.TransactionClient) => {
       eventService.emitToUser(userId, 'REPUTATION_DECAY', {

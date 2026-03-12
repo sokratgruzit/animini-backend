@@ -101,4 +101,37 @@ export const BADGE_ECONOMY = {
     SILVER: { threshold: 50, resistanceBonus: 0.05 },
     GOLD: { threshold: 150, resistanceBonus: 0.1 },
   },
+  CENSOR: {
+    BRONZE: { threshold: 5, votePower: 1.02 },
+    SILVER: { threshold: 25, votePower: 1.05 },
+    GOLD: { threshold: 100, votePower: 1.1 },
+  },
+  PATRON: {
+    BRONZE: { threshold: 10, repMultiplier: 1.02 },
+    SILVER: { threshold: 50, repMultiplier: 1.05 },
+    GOLD: { threshold: 200, repMultiplier: 1.1 },
+  },
+  REAPER: {
+    BRONZE: { threshold: 3, resistanceBonus: 0.02 },
+    SILVER: { threshold: 15, resistanceBonus: 0.05 },
+    GOLD: { threshold: 50, resistanceBonus: 0.1 },
+  },
+  ARCHITECT: {
+    GENESIS: { threshold: 1, resistanceBonus: 0.05 },
+  },
+  BETA_TESTER: {
+    GENESIS: { threshold: 1, depositBonus: 0.05 },
+  },
+  PIONEER: {
+    GENESIS: { threshold: 1, repMultiplier: 1.05 },
+  },
+  CRITIC_ZERO: {
+    GENESIS: { threshold: 1, votePower: 1.05 },
+  },
+  VANGUARD: {
+    GENESIS: { threshold: 1, platformFeeDiscount: 0.05 },
+  },
+  FOUNDER_VOTE: {
+    GENESIS: { threshold: 1, votePower: 1.03 },
+  },
 };

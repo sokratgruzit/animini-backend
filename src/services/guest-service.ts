@@ -122,6 +122,28 @@ export class GuestService {
 
     return series;
   }
+
+  public async getFullSystemConfig() {
+    const protocol = await prisma.systemConfig.findUnique({
+      where: { id: 'GLOBAL_PROTOCOL' },
+    });
+
+    if (!protocol) {
+      throw new Error('System configuration not found');
+    }
+
+    return {
+      limits: {
+        maxSeries: protocol.maxSeries,
+        maxEpisodes: protocol.maxEpisodes,
+        maxVideoSize: protocol.maxVideoSize,
+      },
+      videoEconomy: protocol.videoEconomy,
+      reputationEconomy: protocol.reputationEconomy,
+      badgeEconomy: protocol.badgeEconomy,
+      updatedAt: protocol.updatedAt,
+    };
+  }
 }
 
 export const guestService = new GuestService();

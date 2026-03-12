@@ -1,10 +1,15 @@
 import { prisma } from '../client';
 import { ReviewType, TransactionType, TransactionStatus } from '@prisma/client';
-import { VIDEO_ECONOMY, REPUTATION_ECONOMY, BADGE_ECONOMY } from '../constants';
+import {
+  BadgeEconomyConfig,
+  ReputationEconomyConfig,
+  VideoEconomyConfig,
+} from '../types/config';
 import { transactionService } from './transaction-service';
 import { eventService } from './event-service';
 import { reputationService } from './reputation-service';
 import { badgeService } from './badge-service';
+import { adminService } from './admin-service';
 
 export class InteractionService {
   public async getReviewsByVideoId(videoId: string) {
@@ -31,7 +36,9 @@ export class InteractionService {
     content: string,
     type: ReviewType
   ) {
-    const fee = VIDEO_ECONOMY.REVIEW_CREATION_FEE;
+    const config = await adminService.getGlobalConfig();
+    const videoEconomy = config.videoEconomy as unknown as VideoEconomyConfig;
+    const fee = videoEconomy.REVIEW_CREATION_FEE;
 
     await transactionService.execute(
       criticId,
@@ -46,10 +53,19 @@ export class InteractionService {
         videoId,
         content,
         type,
-        votesRequired: VIDEO_ECONOMY.REVIEW_VOTES_TO_EXECUTE,
+        votesRequired: videoEconomy.REVIEW_VOTES_TO_EXECUTE,
       },
       include: { critic: { select: { name: true } } },
     });
+
+    const otherReviewExists = await prisma.review.findFirst({
+      where: { NOT: { id: review.id } },
+      select: { id: true },
+    });
+
+    if (!otherReviewExists) {
+      await badgeService.assignGenesisBadge(criticId, 'CRITIC_ZERO_GENESIS');
+    }
 
     eventService.broadcast('NEW_REVIEW_POSTED', {
       reviewId: review.id,
@@ -66,6 +82,12 @@ export class InteractionService {
     reviewId: string,
     isCancel: boolean = false
   ) {
+    const config = await adminService.getGlobalConfig();
+    const videoEconomy = config.videoEconomy as unknown as VideoEconomyConfig;
+    const badgeEconomy = config.badgeEconomy as unknown as BadgeEconomyConfig;
+    const reputationEconomy =
+      config.reputationEconomy as unknown as ReputationEconomyConfig;
+
     const voter = await prisma.user.findUnique({
       where: { id: userId },
       include: {
@@ -77,24 +99,41 @@ export class InteractionService {
 
     if (!voter) throw new Error('User not found');
 
-    let votePower = 100;
+    let totalVotePowerMultiplier = 1.0;
     const badgeKeys = voter.badges.map((ub) => ub.badge.key);
 
     if (isCancel) {
       if (badgeKeys.includes('ADVOCATE_GOLD'))
-        votePower = BADGE_ECONOMY.ADVOCATE.GOLD.votePower;
+        totalVotePowerMultiplier +=
+          (badgeEconomy.ADVOCATE.GOLD.votePower ?? 1.0) - 1;
       else if (badgeKeys.includes('ADVOCATE_SILVER'))
-        votePower = BADGE_ECONOMY.ADVOCATE.SILVER.votePower;
+        totalVotePowerMultiplier +=
+          (badgeEconomy.ADVOCATE.SILVER.votePower ?? 1.0) - 1;
       else if (badgeKeys.includes('ADVOCATE_BRONZE'))
-        votePower = BADGE_ECONOMY.ADVOCATE.BRONZE.votePower;
+        totalVotePowerMultiplier +=
+          (badgeEconomy.ADVOCATE.BRONZE.votePower ?? 1.0) - 1;
     } else {
       if (badgeKeys.includes('INQUISITOR_GOLD'))
-        votePower = BADGE_ECONOMY.INQUISITOR.GOLD.votePower;
+        totalVotePowerMultiplier +=
+          (badgeEconomy.INQUISITOR.GOLD.votePower ?? 1.0) - 1;
       else if (badgeKeys.includes('INQUISITOR_SILVER'))
-        votePower = BADGE_ECONOMY.INQUISITOR.SILVER.votePower;
+        totalVotePowerMultiplier +=
+          (badgeEconomy.INQUISITOR.SILVER.votePower ?? 1.0) - 1;
       else if (badgeKeys.includes('INQUISITOR_BRONZE'))
-        votePower = BADGE_ECONOMY.INQUISITOR.BRONZE.votePower;
+        totalVotePowerMultiplier +=
+          (badgeEconomy.INQUISITOR.BRONZE.votePower ?? 1.0) - 1;
     }
+
+    if (badgeKeys.includes('FOUNDER_VOTE_GENESIS')) {
+      totalVotePowerMultiplier +=
+        (badgeEconomy.FOUNDER_VOTE.GENESIS.votePower ?? 1.0) - 1;
+    }
+    if (badgeKeys.includes('CRITIC_ZERO_GENESIS')) {
+      totalVotePowerMultiplier +=
+        (badgeEconomy.CRITIC_ZERO.GENESIS.votePower ?? 1.0) - 1;
+    }
+
+    const votePower = 100 * totalVotePowerMultiplier;
 
     await transactionService.execute(userId, -1, TransactionType.VOTE_PAYMENT, {
       reviewId,
@@ -122,6 +161,18 @@ export class InteractionService {
         throw new Error('You cannot vote for your own review.');
       }
 
+      const otherVoteExists = await tx.vote.findFirst({
+        select: { id: true },
+      });
+
+      if (!otherVoteExists && !badgeKeys.includes('FOUNDER_VOTE_GENESIS')) {
+        await badgeService.assignGenesisBadge(
+          userId,
+          'FOUNDER_VOTE_GENESIS',
+          tx
+        );
+      }
+
       await tx.vote.create({
         data: { userId, reviewId, amount: 1, isCancel },
       });
@@ -132,10 +183,10 @@ export class InteractionService {
           data: { cancelVotes: { increment: votePower } },
         });
 
-        if (updatedReview.cancelVotes >= VIDEO_ECONOMY.REVIEW_VOTES_TO_CANCEL) {
+        if (updatedReview.cancelVotes >= videoEconomy.REVIEW_VOTES_TO_CANCEL) {
           await reputationService.applyPenalty(
             review.criticId,
-            REPUTATION_ECONOMY.CRITIC.CANCELLATION_PENALTY,
+            reputationEconomy.CRITIC.CANCELLATION_PENALTY,
             'Review canceled by community',
             { videoId: review.videoId, reviewId: review.id },
             tx
@@ -144,6 +195,12 @@ export class InteractionService {
           await badgeService.incrementStats(
             review.video.authorId,
             { defendedReviews: 1 },
+            tx
+          );
+
+          await badgeService.incrementStats(
+            userId,
+            { confirmedCensorships: 1 },
             tx
           );
 
@@ -158,6 +215,14 @@ export class InteractionService {
         });
 
         if (updatedReview.currentVotes >= updatedReview.votesRequired) {
+          if (review.type === ReviewType.POSITIVE) {
+            await badgeService.incrementStats(
+              userId,
+              { successfulPatronages: 1 },
+              tx
+            );
+          }
+
           const impactAmount = await this.applyReviewImpact(reviewId, tx);
           const finalReview = await tx.review.update({
             where: { id: reviewId },
@@ -188,6 +253,12 @@ export class InteractionService {
   }
 
   private async applyReviewImpact(reviewId: string, tx: any): Promise<number> {
+    const config = await adminService.getGlobalConfig();
+    const videoEconomy = config.videoEconomy as unknown as VideoEconomyConfig;
+    const badgeEconomy = config.badgeEconomy as unknown as BadgeEconomyConfig;
+    const reputationEconomy =
+      config.reputationEconomy as unknown as ReputationEconomyConfig;
+
     const review = await tx.review.findUnique({
       where: { id: reviewId },
       include: {
@@ -210,33 +281,42 @@ export class InteractionService {
 
     let repMultiplier = 1;
     if (authorBadgeKeys.includes('SHOWRUNNER_GOLD'))
-      repMultiplier = BADGE_ECONOMY.SHOWRUNNER.GOLD.repMultiplier;
+      repMultiplier = badgeEconomy.SHOWRUNNER.GOLD.repMultiplier ?? 1;
     else if (authorBadgeKeys.includes('SHOWRUNNER_SILVER'))
-      repMultiplier = BADGE_ECONOMY.SHOWRUNNER.SILVER.repMultiplier;
+      repMultiplier = badgeEconomy.SHOWRUNNER.SILVER.repMultiplier ?? 1;
     else if (authorBadgeKeys.includes('SHOWRUNNER_BRONZE'))
-      repMultiplier = BADGE_ECONOMY.SHOWRUNNER.BRONZE.repMultiplier;
+      repMultiplier = badgeEconomy.SHOWRUNNER.BRONZE.repMultiplier ?? 1;
 
     if (review.type === ReviewType.NEGATIVE) {
       const rawAttackPower =
-        VIDEO_ECONOMY.WAR_MECHANICS.BASE_ATTACK_PERCENT +
-        critic.reputation * VIDEO_ECONOMY.WAR_MECHANICS.CRITIC_REP_IMPACT;
+        videoEconomy.WAR_MECHANICS.BASE_ATTACK_PERCENT +
+        critic.reputation * videoEconomy.WAR_MECHANICS.CRITIC_REP_IMPACT;
 
       const resistance =
-        author.reputation * VIDEO_ECONOMY.WAR_MECHANICS.AUTHOR_REP_RESISTANCE;
+        author.reputation * videoEconomy.WAR_MECHANICS.AUTHOR_REP_RESISTANCE;
 
+      // --- UPDATED DEFENSE CALCULATION (SUMMING BONUSES) ---
       let defenseBonus = 0;
+
+      // 1. Classic LEGEND Tiers
       if (authorBadgeKeys.includes('LEGEND_GOLD'))
-        defenseBonus = BADGE_ECONOMY.LEGEND.GOLD.resistanceBonus;
+        defenseBonus += badgeEconomy.LEGEND.GOLD.resistanceBonus ?? 0;
       else if (authorBadgeKeys.includes('LEGEND_SILVER'))
-        defenseBonus = BADGE_ECONOMY.LEGEND.SILVER.resistanceBonus;
+        defenseBonus += badgeEconomy.LEGEND.SILVER.resistanceBonus ?? 0;
       else if (authorBadgeKeys.includes('LEGEND_BRONZE'))
-        defenseBonus = BADGE_ECONOMY.LEGEND.BRONZE.resistanceBonus;
+        defenseBonus += badgeEconomy.LEGEND.BRONZE.resistanceBonus ?? 0;
+
+      // 2. Genesis ARCHITECT Bonus
+      if (authorBadgeKeys.includes('ARCHITECT_GENESIS')) {
+        defenseBonus += badgeEconomy.ARCHITECT.GENESIS.resistanceBonus ?? 0;
+      }
+      // -----------------------------------------------------
 
       let finalPercent = rawAttackPower - resistance - defenseBonus;
 
       if (finalPercent < 0.01) finalPercent = 0.01;
-      if (finalPercent > VIDEO_ECONOMY.WAR_MECHANICS.MAX_ATTACK_PERCENT) {
-        finalPercent = VIDEO_ECONOMY.WAR_MECHANICS.MAX_ATTACK_PERCENT;
+      if (finalPercent > videoEconomy.WAR_MECHANICS.MAX_ATTACK_PERCENT) {
+        finalPercent = videoEconomy.WAR_MECHANICS.MAX_ATTACK_PERCENT;
       }
 
       const impactAmount = Math.floor(
@@ -249,7 +329,7 @@ export class InteractionService {
       });
 
       const criticReward = Math.floor(
-        impactAmount * VIDEO_ECONOMY.WAR_MECHANICS.STOLEN_FUNDS_CRITIC_SHARE
+        impactAmount * videoEconomy.WAR_MECHANICS.STOLEN_FUNDS_CRITIC_SHARE
       );
 
       await tx.user.update({
@@ -259,7 +339,7 @@ export class InteractionService {
 
       await reputationService.addReputation(
         critic.id,
-        REPUTATION_ECONOMY.CRITIC.EXECUTION_SUCCESS_GAIN,
+        reputationEconomy.CRITIC.EXECUTION_SUCCESS_GAIN,
         'Successful attack execution',
         { videoId: review.videoId, reviewId: review.id },
         tx
@@ -267,7 +347,7 @@ export class InteractionService {
 
       await reputationService.applyPenalty(
         author.id,
-        REPUTATION_ECONOMY.AUTHOR.NEGATIVE_REVIEW_PENALTY,
+        reputationEconomy.AUTHOR.NEGATIVE_REVIEW_PENALTY,
         'Negative protocol impact',
         { videoId: review.videoId, reviewId: review.id },
         tx
@@ -294,7 +374,7 @@ export class InteractionService {
       return impactAmount;
     } else {
       const reward = Math.floor(
-        REPUTATION_ECONOMY.AUTHOR.POSITIVE_REVIEW_REWARD * repMultiplier
+        reputationEconomy.AUTHOR.POSITIVE_REVIEW_REWARD * repMultiplier
       );
 
       await reputationService.addReputation(
@@ -307,7 +387,7 @@ export class InteractionService {
 
       await reputationService.addReputation(
         critic.id,
-        REPUTATION_ECONOMY.CRITIC.EXECUTION_SUCCESS_GAIN,
+        reputationEconomy.CRITIC.EXECUTION_SUCCESS_GAIN,
         'Support protocol execution',
         { videoId: review.videoId, reviewId: review.id },
         tx

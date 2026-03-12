@@ -376,6 +376,12 @@ export class AuthService {
       emailVerified: user.emailVerified,
       avatarUrl: user.avatarUrl,
       bio: user.bio,
+      completedEpisodes: user.completedEpisodes ?? 0,
+      totalFunding: user.totalFunding ?? 0,
+      defendedReviews: user.defendedReviews ?? 0,
+      confirmedCensorships: user.confirmedCensorships ?? 0,
+      successfulPatronages: user.successfulPatronages ?? 0,
+      duelVictories: user.duelVictories ?? 0,
       settings: {
         ...((user.settings as Record<string, any>) || {}),
         protocol: {

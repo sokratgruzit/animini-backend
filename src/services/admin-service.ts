@@ -193,6 +193,9 @@ export class AdminService {
         maxSeries: 0,
         maxEpisodes: 0,
         maxVideoSize: 0,
+        videoEconomy: {},
+        reputationEconomy: {},
+        badgeEconomy: {},
       },
     });
   }
@@ -201,6 +204,9 @@ export class AdminService {
     maxSeries?: number;
     maxEpisodes?: number;
     maxVideoSize?: number;
+    videoEconomy?: any;
+    reputationEconomy?: any;
+    badgeEconomy?: any;
   }) {
     return await prisma.systemConfig.upsert({
       where: { id: 'GLOBAL_PROTOCOL' },
@@ -210,6 +216,9 @@ export class AdminService {
         maxSeries: data.maxSeries ?? 0,
         maxEpisodes: data.maxEpisodes ?? 0,
         maxVideoSize: data.maxVideoSize ?? 0,
+        videoEconomy: data.videoEconomy ?? {},
+        reputationEconomy: data.reputationEconomy ?? {},
+        badgeEconomy: data.badgeEconomy ?? {},
       },
     });
   }

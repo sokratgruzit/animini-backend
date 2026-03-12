@@ -20,6 +20,9 @@ export class BadgeService {
         completedEpisodes: true,
         totalFunding: true,
         defendedReviews: true,
+        confirmedCensorships: true,
+        successfulPatronages: true,
+        duelVictories: true,
         badges: {
           include: {
             badge: { select: { key: true } },
@@ -95,6 +98,36 @@ export class BadgeService {
       newBadges
     );
 
+    this.checkTier(
+      user.confirmedCensorships,
+      BadgeKey.CENSOR_BRONZE,
+      BadgeKey.CENSOR_SILVER,
+      BadgeKey.CENSOR_GOLD,
+      BADGE_ECONOMY.CENSOR,
+      currentBadgeKeys,
+      newBadges
+    );
+
+    this.checkTier(
+      user.successfulPatronages,
+      BadgeKey.PATRON_BRONZE,
+      BadgeKey.PATRON_SILVER,
+      BadgeKey.PATRON_GOLD,
+      BADGE_ECONOMY.PATRON,
+      currentBadgeKeys,
+      newBadges
+    );
+
+    this.checkTier(
+      user.duelVictories,
+      BadgeKey.REAPER_BRONZE,
+      BadgeKey.REAPER_SILVER,
+      BadgeKey.REAPER_GOLD,
+      BADGE_ECONOMY.REAPER,
+      currentBadgeKeys,
+      newBadges
+    );
+
     if (newBadges.length > 0) {
       const badges = await tx.badge.findMany({
         where: { key: { in: newBadges } },
@@ -113,6 +146,31 @@ export class BadgeService {
         });
       }
     }
+  }
+
+  public async assignGenesisBadge(
+    userId: number,
+    badgeKey: BadgeKey,
+    txClient?: Prisma.TransactionClient
+  ) {
+    const tx = txClient || prisma;
+
+    const badge = await tx.badge.findUnique({
+      where: { key: badgeKey },
+    });
+
+    if (!badge) return;
+
+    await tx.userBadge.upsert({
+      where: { userId_badgeId: { userId, badgeId: badge.id } },
+      create: { userId, badgeId: badge.id },
+      update: {},
+    });
+
+    eventService.emitToUser(userId, 'BADGE_EARNED', {
+      key: badge.key,
+      name: badge.name,
+    });
   }
 
   private checkTier(
@@ -147,6 +205,9 @@ export class BadgeService {
       completedEpisodes?: number;
       totalFunding?: number;
       defendedReviews?: number;
+      confirmedCensorships?: number;
+      successfulPatronages?: number;
+      duelVictories?: number;
     },
     tx: Prisma.TransactionClient
   ) {
@@ -170,6 +231,15 @@ export class BadgeService {
           : undefined,
         defendedReviews: data.defendedReviews
           ? { increment: data.defendedReviews }
+          : undefined,
+        confirmedCensorships: data.confirmedCensorships
+          ? { increment: data.confirmedCensorships }
+          : undefined,
+        successfulPatronages: data.successfulPatronages
+          ? { increment: data.successfulPatronages }
+          : undefined,
+        duelVictories: data.duelVictories
+          ? { increment: data.duelVictories }
           : undefined,
       },
     });

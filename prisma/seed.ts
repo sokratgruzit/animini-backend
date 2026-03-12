@@ -1,35 +1,42 @@
+import { PrismaClient } from '@prisma/client';
 import {
-  PrismaClient,
-  TransactionType,
-  TransactionStatus,
-} from '@prisma/client';
+  VIDEO_ECONOMY,
+  REPUTATION_ECONOMY,
+  BADGE_ECONOMY,
+} from '../src/constants';
 
 const prisma = new PrismaClient();
 
 async function main() {
-  const userId = 1;
+  console.log('--- Start seeding System Config ---');
 
-  console.log('Start seeding transactions...');
-
-  const transactions = Array.from({ length: 50 }).map((_, i) => ({
-    userId,
-    amount: Math.floor(Math.random() * 1000) + 10,
-    type:
-      i % 3 === 0 ? TransactionType.DEPOSIT : TransactionType.USER_VOTE_COST,
-    status: TransactionStatus.COMPLETED,
-    createdAt: new Date(Date.now() - i * 3600000),
-  }));
-
-  await prisma.transaction.createMany({
-    data: transactions,
+  await prisma.systemConfig.upsert({
+    where: { id: 'GLOBAL_PROTOCOL' },
+    update: {
+      videoEconomy: VIDEO_ECONOMY,
+      reputationEconomy: REPUTATION_ECONOMY,
+      badgeEconomy: BADGE_ECONOMY,
+      maxSeries: 2,
+      maxEpisodes: 2,
+      maxVideoSize: 10,
+    },
+    create: {
+      id: 'GLOBAL_PROTOCOL',
+      videoEconomy: VIDEO_ECONOMY,
+      reputationEconomy: REPUTATION_ECONOMY,
+      badgeEconomy: BADGE_ECONOMY,
+      maxSeries: 2,
+      maxEpisodes: 2,
+      maxVideoSize: 10,
+    },
   });
 
-  console.log('Seeding finished: 50 transactions created.');
+  console.log('--- System Config synced successfully ---');
 }
 
 main()
   .catch((e) => {
-    console.error(e);
+    console.error('Seed error:', e);
     process.exit(1);
   })
   .finally(async () => {
