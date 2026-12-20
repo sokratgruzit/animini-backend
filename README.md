@@ -1,12 +1,12 @@
 # Animini Backend — Automated Media Processing, AI Moderation & Crowdfunding Engine
 
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-blue?logo=typescript)
-![Node.js](https://shields.io)
-![FFmpeg](https://shields.io)
-![BullMQ](https://shields.io)
-![PostgreSQL](https://shields.io)
-![Prisma](https://shields.io)
-![OpenAI](https://shields.io)
+![Node.js](https://img.shields.io/badge/Node.js-20-green?logo=nodedotjs)
+![FFmpeg](https://img.shields.io/badge/FFmpeg-Media_Pipeline-007808?logo=ffmpeg)
+![BullMQ](https://img.shields.io/badge/BullMQ-Async_Queues-red?logo=redis)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-15-336791?logo=postgresql)
+![Prisma](https://img.shields.io/badge/Prisma-6.12-2D3748?logo=prisma)
+![OpenAI](https://img.shields.io/badge/OpenAI-Whisper_%2B_GPT--4o-412991?logo=openai)
 
 ## **Animini Backend** is a distributed media engineering and crowdfunding backend built for an animation & video platform. It combines an **automated FFmpeg media processing pipeline**, **multimodal AI content auditing (Whisper + GPT-4o Vision)**, a **context-aware streaming AI Video Editor**, real-time **Server-Sent Events (SSE)** via Redis Pub/Sub, and an ACID-compliant community-driven economic engine.
 
