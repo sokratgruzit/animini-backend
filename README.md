@@ -1,6 +1,6 @@
 # Animini Backend — Automated Media Processing, AI Moderation & Crowdfunding Engine
 
-![TypeScript](https://shields.io)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.9-blue?logo=typescript)
 ![Node.js](https://shields.io)
 ![FFmpeg](https://shields.io)
 ![BullMQ](https://shields.io)
