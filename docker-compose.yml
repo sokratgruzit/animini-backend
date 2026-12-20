@@ -56,7 +56,7 @@ services:
     environment:
       DATABASE_URL: postgresql://user:password@postgres:5432/animinidb
       REDIS_URL: redis://redis:6379
-    command: npm run worker
+    command: npx ts-node-dev --respawn --transpile-only src/workers/index.ts
 
 volumes:
   pgdata:

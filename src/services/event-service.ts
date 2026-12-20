@@ -1,18 +1,14 @@
-import { Response } from 'express';
+import { Server } from 'socket.io';
 import Redis from 'ioredis';
-
-interface EventConnection {
-  userId: number;
-  res: Response;
-}
+import { Server as HttpServer } from 'http';
 
 const REDIS_URL = process.env.REDIS_URL || 'redis://redis:6379';
-const INTERNAL_CHANNEL = 'internal_events';
+const WS_CHANNEL = 'ws_events';
 
 export class EventService {
-  private connections: EventConnection[] = [];
-  private subscriber: Redis;
+  private io: Server | null = null;
   private publisher: Redis;
+  private subscriber: Redis;
 
   constructor() {
     const redisOptions = {
@@ -21,62 +17,71 @@ export class EventService {
       reconnectOnError: () => true,
     };
 
-    this.subscriber = new Redis(REDIS_URL, redisOptions);
     this.publisher = new Redis(REDIS_URL, redisOptions);
+    this.subscriber = new Redis(REDIS_URL, redisOptions);
 
-    // CRITICAL: Prevent process crash on connection issues
-    this.subscriber.on('error', (err) =>
-      console.error('[EventService] Subscriber Error:', err.message)
-    );
-    this.publisher.on('error', (err) =>
-      console.error('[EventService] Publisher Error:', err.message)
-    );
+    this.initRedisSub();
+  }
 
-    this.subscriber.subscribe(INTERNAL_CHANNEL);
+  public init(httpServer: HttpServer) {
+    this.io = new Server(httpServer, {
+      cors: {
+        origin: [
+          'http://localhost:5173',
+          'https://animini-frontend.vercel.app',
+          'https://animini.space',
+          'https://www.animini.space',
+        ],
+        credentials: true,
+      },
+    });
+
+    this.io.on('connection', (socket) => {
+      const userId = socket.handshake.query.userId;
+
+      if (userId && userId !== 'undefined') {
+        socket.join(`user:${userId}`);
+      }
+    });
+  }
+
+  private initRedisSub() {
+    this.subscriber.subscribe(WS_CHANNEL);
     this.subscriber.on('message', (channel, message) => {
-      if (channel === INTERNAL_CHANNEL) {
+      if (channel === WS_CHANNEL) {
         try {
-          const { userId, type, data } = JSON.parse(message);
-          this.localEmit(userId, type, data);
+          const { userId, type, data, isBroadcast } = JSON.parse(message);
+
+          if (!this.io) return;
+
+          if (isBroadcast) {
+            this.io.emit(type, data);
+          } else if (userId) {
+            this.io.to(`user:${userId}`).emit(type, data);
+          }
         } catch (err) {
-          console.error('[EventService] Pub/Sub parse error:', err);
+          console.error('[EventService] Error:', err);
         }
       }
     });
   }
 
-  public addConnection(userId: number, res: Response) {
-    const connection = { userId, res };
-    this.connections.push(connection);
-
-    res.on('close', () => {
-      this.connections = this.connections.filter((c) => c !== connection);
-    });
-  }
-
-  private sendEvent(res: Response, type: string, data: any) {
-    res.write(`data: ${JSON.stringify({ type, data })}\n\n`);
-
-    if ((res as any).flush) {
-      (res as any).flush();
-    }
-  }
-
-  private localEmit(userId: number, type: string, data: any) {
-    const targets = this.connections.filter((c) => c.userId === userId);
-    targets.forEach((conn) => this.sendEvent(conn.res, type, data));
-  }
-
   public emitToUser(userId: number, type: string, data: any) {
+    const payload = JSON.stringify({ userId, type, data, isBroadcast: false });
     this.publisher
-      .publish(INTERNAL_CHANNEL, JSON.stringify({ userId, type, data }))
+      .publish(WS_CHANNEL, payload)
       .catch((err) =>
         console.error('[EventService] Publish failed:', err.message)
       );
   }
 
   public broadcast(type: string, data: any) {
-    this.connections.forEach((conn) => this.sendEvent(conn.res, type, data));
+    const payload = JSON.stringify({ type, data, isBroadcast: true });
+    this.publisher
+      .publish(WS_CHANNEL, payload)
+      .catch((err) =>
+        console.error('[EventService] Broadcast failed:', err.message)
+      );
   }
 }
 

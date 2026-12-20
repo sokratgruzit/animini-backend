@@ -26,6 +26,8 @@ import {
 
 import { calculateFiatAmount } from './payment';
 
+import { SMM_CONFIG } from './smm';
+
 export {
   calculateFiatAmount,
   generateAccessToken,
@@ -50,4 +52,5 @@ export {
   VoteReviewInput,
   VoteVideoInput,
   UploadRequestInput,
+  SMM_CONFIG,
 };

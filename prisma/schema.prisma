@@ -88,6 +88,26 @@ enum Genre {
   COMEDY
   DYSTOPIAN
 }
+enum SmmPlatform {
+  TELEGRAM
+  TWITTER
+}
+enum SmmActivityType {
+  POST
+  REPLY
+}
+model SmmBotLog {
+  id           String          @id @default(uuid())
+  platform     SmmPlatform
+  type         SmmActivityType
+  externalId   String          @unique
+  content      String?
+  imageUrl     String?
+  authorHandle String?
+  createdAt    DateTime        @default(now())
+
+  @@index([platform, createdAt])
+}
 model SystemConfig {
   id String @id @default("GLOBAL_PROTOCOL")
   maxSeries Int @default(0)
